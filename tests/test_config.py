@@ -25,30 +25,34 @@ class ConfigurationTests(unittest.TestCase):
                         {"provider_url", "api_key_env", "model"} <= config.keys()
                     )
                     settings = load_settings(name)
+                    self.assertEqual(
+                        config["provider_url"], "https://openrouter.ai/api/v1"
+                    )
+                    self.assertEqual(config["api_key_env"], "OPENROUTER_API_KEY")
                     self.assertEqual(settings.provider_url, config["provider_url"])
                     self.assertEqual(settings.model, config["model"])
                     self.assertEqual(settings.api_key, "")
             self.assertEqual(load_settings("GPTMini").route, "openai")
             self.assertEqual(load_settings("GPTAzure").route, "azure")
-            self.assertEqual(
-                load_settings("OpenAIDirect").provider_url, "https://api.openai.com/v1"
-            )
+            self.assertNotIn("OpenAIDirect", profiles())
 
     def test_credentials_are_resolved_before_constructing_provider(self):
         with patch.dict(
             "os.environ",
-            {"OPENROUTER_API_KEY": "private-key", "OPENAI_API_KEY": "direct-key"},
+            {"OPENROUTER_API_KEY": "private-key"},
             clear=True,
         ):
-            settings = load_settings("GPTMini")
-            provider = model_source(settings)
-            self.assertIsInstance(provider, ModelProvider)
-            self.assertEqual(provider.api_key, "private-key")
-            direct = model_source(load_settings("OpenAIDirect"))
-            self.assertEqual(direct.api_key, "direct-key")
-            self.assertEqual(direct.provider_url, "https://api.openai.com/v1")
-            self.assertNotIn("private-key", repr(settings))
-            self.assertNotIn("private-key", json.dumps(provider.describe()))
+            for name in profiles():
+                with self.subTest(name=name):
+                    settings = load_settings(name)
+                    provider = model_source(settings)
+                    self.assertIsInstance(provider, ModelProvider)
+                    self.assertEqual(provider.api_key, "private-key")
+                    self.assertEqual(
+                        provider.provider_url, "https://openrouter.ai/api/v1"
+                    )
+                    self.assertNotIn("private-key", repr(settings))
+                    self.assertNotIn("private-key", json.dumps(provider.describe()))
 
     def test_profile_overrides_are_per_bot(self):
         with patch.dict(

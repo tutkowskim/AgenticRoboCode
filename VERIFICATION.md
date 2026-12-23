@@ -18,9 +18,9 @@ Pinned official Tank Royale GUI and server 1.7.0 JARs downloaded successfully an
 - Real Agents SDK Agent/Runner execution through the production provider adapter with intercepted HTTP responses and serializable archived usage.
 - Mock HTTP transport through the actual OpenAI client and SDK Chat Completions adapter: model, authentication, structured output, routing, and token arguments; exactly one HTTP request on a 429 error.
 - Every bot folder owns `agent.json` with its URL, API-key environment variable name, and model; bot discovery needs no central registry.
-- Credentials are resolved outside the provider adapter, including different keys for OpenRouter and direct OpenAI bots.
+- Credentials are resolved outside the provider adapter; every included profile uses the shared `OPENROUTER_API_KEY` and OpenRouter endpoint.
 - The live provider constructor accepts exactly URL, API key, and model. Keys are absent from representations and archived provider metadata.
-- Independent per-bot configuration overrides, including direct OpenAI selection.
+- Independent per-bot configuration overrides and automatic discovery of the OpenRouter-only profile set.
 - Per-bot `BASE_URL` aliases take precedence over global `PROVIDER_URL` settings.
 - Absolute controller deadlines expire despite continuous bot updates or observer ticks, and receive timeouts respect the remaining time budget.
 - Failed controller handshakes close their connections; incomplete matches and exited processes are rejected even under optimized Python.
@@ -40,7 +40,7 @@ Each run used **two matches, two rounds per match**, with the same bot processes
 | Play-style bots | 3 | 1159, 1130 | [Report](artifacts/battle-812fe97af0524fce833eae83c80ecb4e/report.json) |
 | Comparison profiles | 5 | 2943, 3074 | [Report](artifacts/battle-02694ce8d58d459a91f7f3bcbc80b7d8/report.json) |
 
-Comparison profiles verified: GPTMini, GPTAzure, ClaudeHaiku, GeminiFlash, and OpenAIDirect. These runs deliberately forced mock mode; their scores do **not** measure live model quality. Reports retain scores, process IDs, per-match configuration, latency, token usage, and fallback/generated turn counts. Detailed artifacts are ignored by Git and remain available in this checkout.
+Comparison profiles verified at that time: GPTMini, GPTAzure, ClaudeHaiku, GeminiFlash, and the subsequently removed OpenAIDirect profile. These runs deliberately forced mock mode; their scores do **not** measure live model quality. Reports retain scores, process IDs, per-match configuration, latency, token usage, and fallback/generated turn counts. Detailed artifacts are ignored by Git and remain available in this checkout.
 
 An end-to-end run exposed SDK token-detail objects that were not JSON serializable; archival now extracts numeric usage fields, and the regression is tested. Another run exposed a Tank Royale 1.7.0 cleanup race when starting the next match immediately after its end event. The headless launcher waits two seconds between matches because that server emits the end event before clearing participants. The final three-bot run passed with this delay.
 
@@ -69,9 +69,13 @@ The runtime mock provider, configuration fields, launch overrides, `--mock` flag
 
 The current 31-test suite uses HTTP response fixtures under `tests/` to exercise the actual provider adapter, OpenAI client, and Agents SDK without external model requests. Lifecycle, stale-worker handling, strategy validation, usage archival, routing, and no-retry coverage remain in place. Normal and optimized test runs, lint, formatting, compilation, and dependency consistency checks passed. The wheel was rebuilt in `/private/tmp/agenticrobocode-provider-wheels` and inspected to confirm the removed provider is absent; generated build files were cleaned up. The updated provider-backed smoke battle and live GUI generation have not been run.
 
+## OpenRouter-only setup verification
+
+All seven bundled bots use `https://openrouter.ai/api/v1` with `OPENROUTER_API_KEY`. The direct OpenAI bot and its launchers have been removed from discovery and GUI setup. `.env.example` contains only the OpenRouter model-provider credential and optional OpenRouter model/routing overrides; setup now points users to that key. Configuration tests verify the endpoint and shared credential for every bundled bot. The 31-test suite passed normally and under optimized Python; setup reran successfully with all pinned dependencies already installed. Lint, formatting, compilation, and dependency checks passed. No paid model calls were made.
+
 ## Not verified
 
-- Paid OpenRouter, direct OpenAI, or custom endpoint calls: no real API credentials were used. Provider/model identifiers and endpoint routing were checked against OpenRouter's public catalog, but account access, billing, model availability, and live output quality remain untested.
+- Paid OpenRouter calls: no real API credentials were used. Provider/model identifiers and endpoint routing were checked against OpenRouter's public catalog, but account access, billing, model availability, and live output quality remain untested.
 - Native GUI interaction and discovery through its built-in booter. The official portable GUI JAR is present and verified; the launch scripts were exercised directly in the headless battles.
 - Windows launchers, Linux, Java 11, or Python 3.10 specifically. The documented version floors come from upstream requirements; the runtime combination listed above is the one actually exercised.
 - Hostile generated Python resource isolation. The AST restrictions are not an operating-system sandbox.

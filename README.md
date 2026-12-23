@@ -14,6 +14,8 @@ python3 scripts/setup.py
 cp .env.example .env
 ```
 
+All included bots use OpenRouter. Set `OPENROUTER_API_KEY` in `.env`; it is the only model-provider credential needed for this setup.
+
 If `python3` is older than 3.10, invoke setup with a compatible Python already on your machine. On the development machine, the existing runtime was:
 
 ```sh
@@ -36,7 +38,7 @@ This downloads the official server JAR if needed, launches it with `java -jar`, 
 
 ## Run the portable GUI
 
-Configure the selected bots' API keys in `.env`, then:
+Set `OPENROUTER_API_KEY` in `.env`, then:
 
 ```sh
 .venv/bin/python scripts/launch.py
@@ -58,24 +60,17 @@ For an external server you can launch bots directly, for example `bots/GPTMini/G
 
 All comparison bots use the identical `balanced` prompt and strategy contract. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
 
-| Bot | SDK provider | Model | OpenRouter inference provider |
-| --- | --- | --- | --- |
-| GPTMini | OpenRouter | `openai/gpt-4.1-mini` | `openai` |
-| GPTAzure | OpenRouter | `openai/gpt-4.1-mini` | `azure` |
-| ClaudeHaiku | OpenRouter | `anthropic/claude-haiku-4.5` | `anthropic` |
-| GeminiFlash | OpenRouter | `google/gemini-2.5-flash-lite` | `google-ai-studio` |
-| OpenAIDirect | OpenAI directly | `gpt-4.1-mini` | — |
+| Bot | OpenRouter model | OpenRouter inference provider |
+| --- | --- | --- |
+| GPTMini | `openai/gpt-4.1-mini` | `openai` |
+| GPTAzure | `openai/gpt-4.1-mini` | `azure` |
+| ClaudeHaiku | `anthropic/claude-haiku-4.5` | `anthropic` |
+| GeminiFlash | `google/gemini-2.5-flash-lite` | `google-ai-studio` |
 
-The default headless comparison selects the first four. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
+The default headless comparison selects all four. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
 
 ```sh
 .venv/bin/python scripts/battle.py --matches 5 --rounds 3
-```
-
-To include direct OpenAI access, also set `OPENAI_API_KEY`:
-
-```sh
-.venv/bin/python scripts/battle.py --bots GPTMini OpenAIDirect ClaudeHaiku --matches 5 --rounds 3
 ```
 
 Each selected live bot can incur one paid request per match, even if strategy validation fails or it dies before activation. Requests never retry. OpenRouter automatic provider fallback is disabled, and explicit routes use `provider.only`, preventing silent changes to the hosting provider. Unavailable routes fail to the local fallback.
@@ -96,7 +91,7 @@ Each bot folder defines its own connection. For example, `bots/GPTMini/agent.jso
 }
 ```
 
-`api_key_env` names an environment variable; never put the credential itself in JSON. `OpenAIDirect/agent.json` instead specifies `https://api.openai.com/v1`, `OPENAI_API_KEY`, and `gpt-4.1-mini`. A custom OpenAI-compatible service needs only its URL, credential variable name, and model ID. Its endpoint must support Chat Completions and JSON-schema structured output.
+`api_key_env` names an environment variable; never put the credential itself in JSON. All included profiles use `https://openrouter.ai/api/v1` and `OPENROUTER_API_KEY`, including models hosted by OpenAI, Anthropic, and Google through OpenRouter.
 
 The live provider has exactly three constructor parameters:
 
@@ -111,13 +106,11 @@ Configuration loading resolves the credential before constructing this adapter. 
 Configuration precedence is **per-bot environment > global environment > bot-folder JSON**. Optional per-bot overrides use uppercase names:
 
 ```dotenv
-BOT_GPTMINI_PROVIDER_URL=https://your-provider.example/v1
-BOT_GPTMINI_API_KEY_ENV=YOUR_PROVIDER_API_KEY
-BOT_GPTMINI_MODEL=your-model-id
-YOUR_PROVIDER_API_KEY=your-key
+BOT_GPTMINI_MODEL=openai/gpt-4.1-mini
+BOT_GPTMINI_ROUTE=azure
 ```
 
-The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Both per-bot URL spellings take precedence over both global spellings; within the same scope, `PROVIDER_URL` wins over `BASE_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Provider selection always comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30).
+The corresponding global overrides are `LLM_MODEL` and `OPENROUTER_ROUTE`. The supplied setup keeps the endpoint and credential variable in each bot's `agent.json`; configure OpenRouter model IDs and inference routes through the optional overrides. `LLM_TIMEOUT` controls request timeout in seconds (default 30).
 
 The mock provider has been removed. Delete obsolete `LLM_PROVIDER`, `BOT_<NAME>_PROVIDER`, and `MOCK_DELAY` entries from existing environments or `.env` files; these settings are no longer used. The local movement fallback still runs while a provider request is pending or after a generation/strategy failure.
 
@@ -167,7 +160,7 @@ To add a bot, copy an existing bot folder, rename its metadata/launch files and 
 .venv/bin/python -m pip check
 ```
 
-Unit tests intercept HTTP requests from the production provider adapter; they need no credentials or network access. Provider-backed battle checks require the selected bots' API keys and can incur charges:
+Unit tests intercept HTTP requests from the production provider adapter; they need no credentials or network access. Provider-backed battle checks require `OPENROUTER_API_KEY` and can incur charges:
 
 ```sh
 .venv/bin/python scripts/smoke.py

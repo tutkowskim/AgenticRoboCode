@@ -53,3 +53,6 @@ subprocess.run(
     ],
     check=True,
 )
+print(
+    "All included bots use OpenRouter. Set OPENROUTER_API_KEY in .env before launching bots."
+)
