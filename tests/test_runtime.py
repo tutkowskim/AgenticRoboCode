@@ -20,7 +20,7 @@ class ControlledProvider:
         self.calls = queue.Queue()
         self.release = threading.Event()
 
-    def generate(self, prompt):
+    def generate(self, prompt, **kwargs):
         self.calls.put(prompt)
         self.release.wait(3)
         return json.dumps({'version': 1, 'source': 'def decide(self, observation):\n    self.strategy_state["used"] = 1\n    return {"speed": 8}'})
@@ -84,7 +84,7 @@ class RuntimeTests(unittest.TestCase):
     def test_generation_loading_and_execution_failures(self):
         for payload in [RuntimeError('secret-value'), 'not JSON', json.dumps({'version':1,'source':'def decide(self, observation):\n    return {"speed": 1 / 0}'})]:
             class Broken:
-                def generate(self, prompt):
+                def generate(self, prompt, **kwargs):
                     if isinstance(payload, Exception):
                         raise payload
                     return payload
@@ -118,24 +118,56 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotEqual(settings('GPTAzure')['model'], 'custom/model')
                 self.assertEqual(settings('GPTAzure')['provider'], 'mock')
 
+    def test_agents_sdk_mock_and_required_arguments(self):
+        bot = self.bot()
+        arguments = bot.agent_arguments()
+        self.assertEqual(arguments['name'], 'Aggressive')
+        self.assertEqual(arguments['tools'], [])
+        self.assertEqual(arguments['handoffs'], [])
+        self.assertEqual(arguments['model_settings'].retry.max_retries, 0)
+        generated = MockProvider().generate('STYLE: aggressive', agent_arguments=arguments)
+        self.assertEqual(generated.metadata['sdk_requests'], 1)
+        bot.decide = MethodType(load_strategy(generated.content), bot)
+        self.assertEqual(bot.choose(OBS)['speed'], 8)
+
     def test_openrouter_contract_and_no_retry(self):
-        response = SimpleNamespace(read=lambda limit: json.dumps({'choices':[{'message':{'content':'strategy'}}]}).encode())
-        class Context:
-            def __enter__(self): return response
-            def __exit__(self, *args): pass
-        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-key', 'LLM_MODEL':'test/model', 'OPENROUTER_ROUTE':'azure'}), patch('tank_llm.providers.urlopen', return_value=Context()) as send:
-            self.assertEqual(OpenRouterProvider().generate('prompt').content, 'strategy')
-            request = send.call_args.args[0]
-            self.assertEqual(request.full_url, 'https://openrouter.ai/api/v1/chat/completions')
-            self.assertEqual(request.get_header('Authorization'), 'Bearer test-key')
-            self.assertEqual(json.loads(request.data)['model'], 'test/model')
-            self.assertEqual(json.loads(request.data)['provider']['only'], ['azure'])
-            self.assertFalse(json.loads(request.data)['provider']['allow_fallbacks'])
-            self.assertEqual(send.call_count, 1)
-        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-key'}), patch('tank_llm.providers.urlopen', side_effect=TimeoutError) as send:
-            with self.assertRaises(TimeoutError):
-                OpenRouterProvider().generate('prompt')
-            self.assertEqual(send.call_count, 1)
+        import httpx2
+        from openai import AsyncOpenAI
+        requests = []
+        def handler(request):
+            requests.append(request)
+            source = 'def decide(self, observation):\n    return {"speed": 7}'
+            return httpx2.Response(200, json={'id':'test', 'object':'chat.completion',
+                'created':0, 'model':'test/model', 'choices':[{'index':0,
+                    'message':{'role':'assistant', 'content':json.dumps({'version':1,'source':source})},
+                    'finish_reason':'stop'}], 'usage':{'prompt_tokens':10,'completion_tokens':10,'total_tokens':20}})
+        real_client = AsyncOpenAI
+        def client(**kwargs):
+            self.assertEqual(kwargs['max_retries'], 0)
+            return real_client(**kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)))
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-key'}), patch('tank_llm.providers.AsyncOpenAI', side_effect=client):
+            generated = OpenRouterProvider('test/model', 'azure').generate('prompt', agent_arguments=self.bot().agent_arguments())
+        self.assertEqual(generated.metadata['sdk_requests'], 1)
+        self.assertEqual(len(requests), 1)
+        request = requests[0]
+        self.assertEqual(str(request.url), 'https://openrouter.ai/api/v1/chat/completions')
+        self.assertEqual(request.headers['authorization'], 'Bearer test-key')
+        body = json.loads(request.content)
+        self.assertEqual(body['model'], 'test/model')
+        self.assertEqual(body['provider']['only'], ['azure'])
+        self.assertFalse(body['provider']['allow_fallbacks'])
+        self.assertEqual(body['response_format']['type'], 'json_schema')
+        self.assertEqual(body['max_tokens'], 3000)
+        self.assertFalse(body.get('tools'))
+        requests.clear()
+        def fail(request):
+            requests.append(request)
+            return httpx2.Response(429, json={'error':{'message':'rate limited'}})
+        handler = fail
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-key'}), patch('tank_llm.providers.AsyncOpenAI', side_effect=client):
+            with self.assertRaises(Exception):
+                OpenRouterProvider('test/model').generate('prompt', agent_arguments=self.bot().agent_arguments())
+        self.assertEqual(len(requests), 1)
 
 
 if __name__ == '__main__':

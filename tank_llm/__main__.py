@@ -23,7 +23,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     name = sys.argv[1]
     config = settings(name)
-    provider = create_provider(config['provider'], config['model'], config['route'])
+    provider = create_provider(config['provider'], config['model'], config['route'], config['base_url'], config['api_key_env'])
     StrategyBot(name, config['style'], provider).start()
 
 

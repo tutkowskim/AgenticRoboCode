@@ -3,6 +3,14 @@ import ast
 import inspect
 import json
 import math
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
+
+
+class StrategyResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    version: Literal[1]
+    source: str
 
 INTERFACE = '''Return ONLY a JSON object {"version": 1, "source": "..."}.
 source defines exactly one undecorated Python method: def decide(self, observation).

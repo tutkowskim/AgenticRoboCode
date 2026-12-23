@@ -9,9 +9,10 @@ import time
 from types import MethodType
 import uuid
 
+from agents import ModelRetrySettings, ModelSettings
 from robocode_tank_royale.bot_api import Bot, BotInfo
 from .providers import Generation, create_provider
-from .strategy import INTERFACE, actions, fallback, load_strategy
+from .strategy import INTERFACE, StrategyResponse, actions, fallback, load_strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = logging.getLogger(__name__)
@@ -59,6 +60,14 @@ class StrategyBot(Bot):
             threading.Thread(target=self._generate, args=(prompt, destination, self.pending),
                              daemon=True, name=f'{self.name}-strategy').start()
 
+    def agent_arguments(self):
+        # Shared required arguments: profiles can select providers/models, not the contract.
+        return {'name': self.name, 'instructions': INTERFACE,
+                'output_type': StrategyResponse, 'tools': [], 'handoffs': [],
+                'model_settings': ModelSettings(max_tokens=3000, preserve_raw_usage=True,
+                    timeout=float(os.getenv('LLM_TIMEOUT', '30')),
+                    retry=ModelRetrySettings(max_retries=0))}
+
     def _generate(self, prompt, destination, result_queue):
         # Worker never mutates live bot state. Old matches have their own queues.
         started = time.monotonic()
@@ -69,7 +78,7 @@ class StrategyBot(Bot):
                 'provider': type(self.provider).__name__,
                 'model': getattr(self.provider, 'model', 'mock'),
                 'route': getattr(self.provider, 'route', '')}))
-            generated = self.provider.generate(prompt)
+            generated = self.provider.generate(prompt, agent_arguments=self.agent_arguments())
             raw = generated.content if isinstance(generated, Generation) else generated
             metadata = generated.metadata if isinstance(generated, Generation) else {}
             metadata['latency_ms'] = round((time.monotonic() - started) * 1000, 2)

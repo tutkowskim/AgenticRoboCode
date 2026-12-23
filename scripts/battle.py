@@ -131,6 +131,7 @@ def main(argv=None):
                     matches.append(item)
                 if args.strict:
                     assert len(matches) == args.matches
+                    assert all(item['generation']['sdk_requests'] == 1 for item in matches)
                     assert all(item['runtime']['fallback_turns'] > 0 and item['runtime']['generated_turns'] > 0 for item in matches)
                 telemetry[name] = matches
             report = {'results':results, 'bot_pids':[p.pid for p in processes[1:]],
