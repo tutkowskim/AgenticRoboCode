@@ -1,6 +1,7 @@
 """Background generation job; workers never mutate live bot state."""
-from queue import Queue
+
 import time
+from queue import Queue
 
 from .agent_runner import run_agent
 from .artifacts import MatchArtifacts
@@ -31,9 +32,13 @@ def generate_strategy(
     except Exception as error:
         # Do not expose exception bodies or client credentials in archives or logs.
         try:
-            archive.write_json('error.json', {
-                'error_type': type(error).__name__, 'latency_ms': latency_ms(),
-            })
+            archive.write_json(
+                "error.json",
+                {
+                    "error_type": type(error).__name__,
+                    "latency_ms": latency_ms(),
+                },
+            )
         except OSError:
             pass
         result_queue.put((None, type(error).__name__))

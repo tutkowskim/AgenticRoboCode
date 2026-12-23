@@ -1,4 +1,5 @@
 """Structural interface shared by live and offline model sources."""
+
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 

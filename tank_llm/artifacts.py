@@ -1,6 +1,7 @@
 """Non-secret, match-scoped strategy and runtime archives."""
-from dataclasses import dataclass
+
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from .agent_runner import Generation
@@ -12,17 +13,23 @@ class MatchArtifacts:
 
     def write_json(self, name: str, value: dict) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
-        (self.directory / name).write_text(json.dumps(value, indent=2), encoding='utf-8')
+        (self.directory / name).write_text(
+            json.dumps(value, indent=2), encoding="utf-8"
+        )
 
     def save_request(self, prompt: str, metadata: dict) -> None:
-        self.write_json('request.json', metadata)
-        (self.directory / 'prompt.txt').write_text(prompt, encoding='utf-8')
+        self.write_json("request.json", metadata)
+        (self.directory / "prompt.txt").write_text(prompt, encoding="utf-8")
 
     def save_generation(self, generation: Generation, latency_ms: float) -> None:
-        self.write_json('generation.json', {**generation.metadata, 'latency_ms': latency_ms})
-        (self.directory / 'response.json').write_text(generation.content, encoding='utf-8')
+        self.write_json(
+            "generation.json", {**generation.metadata, "latency_ms": latency_ms}
+        )
+        (self.directory / "response.json").write_text(
+            generation.content, encoding="utf-8"
+        )
 
     def save_source(self, response: str) -> None:
-        (self.directory / 'strategy.py').write_text(
-            json.loads(response)['source'], encoding='utf-8'
+        (self.directory / "strategy.py").write_text(
+            json.loads(response)["source"], encoding="utf-8"
         )

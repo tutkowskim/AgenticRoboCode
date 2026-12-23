@@ -1,10 +1,11 @@
 """Shared Bot API lifecycle, agent policy, and local strategy execution."""
+
 import logging
-from pathlib import Path
 import queue
 import threading
-from types import MethodType
 import uuid
+from pathlib import Path
+from types import MethodType
 
 from agents import ModelRetrySettings, ModelSettings
 from robocode_tank_royale.bot_api import Bot, BotInfo
@@ -28,7 +29,9 @@ class StrategyBot(Bot):
         provider: ModelSource | None = None,
         artifact_root: Path | None = None,
     ):
-        super().__init__(BotInfo.from_file(str(BOT_ROOT / settings.name / f'{settings.name}.json')))
+        super().__init__(
+            BotInfo.from_file(str(BOT_ROOT / settings.name / f"{settings.name}.json"))
+        )
         self.settings = settings
         self.name = settings.name
         self.provider = provider if provider is not None else model_source(settings)
@@ -56,26 +59,41 @@ class StrategyBot(Bot):
             self._fallback()
             self.observations.reset()
             prompt = match_prompt(self.settings.style, event.game_setup)
-            self.archive = MatchArtifacts(self.artifact_root / self.name / self.match_id)
-            self.stats = {'fallback_turns': 0, 'generated_turns': 0, 'failures': 0}
-            LOG.info('%s match %s: initial request scheduled', self.name, self.match_id)
+            self.archive = MatchArtifacts(
+                self.artifact_root / self.name / self.match_id
+            )
+            self.stats = {"fallback_turns": 0, "generated_turns": 0, "failures": 0}
+            LOG.info("%s match %s: initial request scheduled", self.name, self.match_id)
             threading.Thread(
                 target=generate_strategy,
-                args=(self.provider, prompt, self.agent_arguments(), self.archive, {
-                    'match_number': self.match_number,
-                    **self.provider.describe(), 'route': self.settings.route,
-                }, self.pending),
+                args=(
+                    self.provider,
+                    prompt,
+                    self.agent_arguments(),
+                    self.archive,
+                    {
+                        "match_number": self.match_number,
+                        **self.provider.describe(),
+                        "route": self.settings.route,
+                    },
+                    self.pending,
+                ),
                 daemon=True,
-                name=f'{self.name}-strategy',
+                name=f"{self.name}-strategy",
             ).start()
 
     def agent_arguments(self) -> dict:
         """Required SDK arguments stay under the shared base class's control."""
         return {
-            'name': self.name, 'instructions': INTERFACE,
-            'output_type': StrategyResponse, 'tools': [], 'handoffs': [],
-            'model_settings': ModelSettings(
-                max_tokens=3000, preserve_raw_usage=True, timeout=self.settings.timeout,
+            "name": self.name,
+            "instructions": INTERFACE,
+            "output_type": StrategyResponse,
+            "tools": [],
+            "handoffs": [],
+            "model_settings": ModelSettings(
+                max_tokens=3000,
+                preserve_raw_usage=True,
+                timeout=self.settings.timeout,
                 retry=ModelRetrySettings(max_retries=0),
                 extra_body=self.settings.routing_body(),
             ),
@@ -85,9 +103,9 @@ class StrategyBot(Bot):
         with self.lock:
             if self.archive:
                 try:
-                    self.archive.write_json('runtime.json', self.stats)
+                    self.archive.write_json("runtime.json", self.stats)
                 except OSError:
-                    LOG.warning('%s could not save runtime metrics', self.name)
+                    LOG.warning("%s could not save runtime metrics", self.name)
             self.match_id = None
             self.archive = None
             self.pending = queue.Queue()
@@ -119,31 +137,45 @@ class StrategyBot(Bot):
             else:
                 if method:
                     self.decide = MethodType(method, self)
-                    self.stats['activation_turn'] = observation.get('turn')
-                    self.stats['activation_round'] = observation.get('round')
-                    LOG.info('%s match %s: generated strategy activated', self.name, self.match_id)
+                    self.stats["activation_turn"] = observation.get("turn")
+                    self.stats["activation_round"] = observation.get("round")
+                    LOG.info(
+                        "%s match %s: generated strategy activated",
+                        self.name,
+                        self.match_id,
+                    )
                 else:
-                    self.stats['failures'] = self.stats.get('failures', 0) + 1
-                    LOG.warning('%s generation failed (%s); using fallback', self.name, error)
+                    self.stats["failures"] = self.stats.get("failures", 0) + 1
+                    LOG.warning(
+                        "%s generation failed (%s); using fallback", self.name, error
+                    )
             try:
                 command = actions(self.decide(observation))
-                key = 'fallback_turns' if self.decide.__func__ is fallback else 'generated_turns'
+                key = (
+                    "fallback_turns"
+                    if self.decide.__func__ is fallback
+                    else "generated_turns"
+                )
                 self.stats[key] = self.stats.get(key, 0) + 1
                 return command
             except Exception as error:
-                self.stats['failures'] = self.stats.get('failures', 0) + 1
-                self.stats['fallback_turns'] = self.stats.get('fallback_turns', 0) + 1
-                LOG.warning('%s strategy failed (%s); using fallback', self.name, type(error).__name__)
+                self.stats["failures"] = self.stats.get("failures", 0) + 1
+                self.stats["fallback_turns"] = self.stats.get("fallback_turns", 0) + 1
+                LOG.warning(
+                    "%s strategy failed (%s); using fallback",
+                    self.name,
+                    type(error).__name__,
+                )
                 self._fallback()
                 return actions(self.decide(observation))
 
     def run(self):
         while self.running:
             command = self.choose(self.observations.snapshot(self))
-            self.target_speed = command['speed']
-            self.turn_rate = command['turn']
-            self.gun_turn_rate = command['gun_turn']
-            self.radar_turn_rate = command['radar_turn']
-            if command['fire'] > 0:
-                self.set_fire(command['fire'])
+            self.target_speed = command["speed"]
+            self.turn_rate = command["turn"]
+            self.gun_turn_rate = command["gun_turn"]
+            self.radar_turn_rate = command["radar_turn"]
+            if command["fire"] > 0:
+                self.set_fire(command["fire"])
             self.go()
