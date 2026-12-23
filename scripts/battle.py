@@ -15,8 +15,7 @@ from download import download
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tank_llm.__main__ import load_env
-from tank_llm.profiles import profiles
+from tank_llm.config import load_env, profiles
 
 
 def main(argv=None):

@@ -1,40 +1,47 @@
-import json
+"""Shared Bot API lifecycle, agent policy, and local strategy execution."""
 import logging
-import math
-import os
 from pathlib import Path
 import queue
 import threading
-import time
 from types import MethodType
 import uuid
 
 from agents import ModelRetrySettings, ModelSettings
 from robocode_tank_royale.bot_api import Bot, BotInfo
-from .providers import Generation, create_provider
-from .strategy import INTERFACE, StrategyResponse, actions, fallback, load_strategy
 
-ROOT = Path(__file__).resolve().parents[1]
+from .artifacts import MatchArtifacts
+from .config import BotSettings, model_source
+from .generation import generate_strategy
+from .observations import ObservationTracker
+from .paths import BOT_ROOT
+from .prompts import match_prompt
+from .providers import ModelSource
+from .strategies import INTERFACE, StrategyResponse, actions, fallback
+
 LOG = logging.getLogger(__name__)
 
 
 class StrategyBot(Bot):
-    def __init__(self, name, style, provider=None, artifact_root=None):
-        super().__init__(BotInfo.from_file(str(ROOT / 'bots' / name / f'{name}.json')))
-        self.name = name
-        self.style = style
-        self.provider = provider if provider is not None else create_provider()
-        self.artifact_root = Path(artifact_root or os.getenv('LLM_ARTIFACT_DIR', str(ROOT / 'artifacts')))
+    def __init__(
+        self,
+        settings: BotSettings,
+        provider: ModelSource | None = None,
+        artifact_root: Path | None = None,
+    ):
+        super().__init__(BotInfo.from_file(str(BOT_ROOT / settings.name / f'{settings.name}.json')))
+        self.settings = settings
+        self.name = settings.name
+        self.provider = provider if provider is not None else model_source(settings)
+        self.artifact_root = Path(artifact_root or settings.artifact_root)
         self.lock = threading.RLock()
         self.match_id = None
         self.match_number = 0
-        self.match_dir = None
+        self.archive = None
         self.stats = {}
         self.pending = queue.Queue()
         self.strategy_state = {}
         self.decide = MethodType(fallback, self)
-        self.target = None
-        self.wall_turn = self.hit_turn = -100
+        self.observations = ObservationTracker()
 
     def _fallback(self):
         self.decide = MethodType(fallback, self)
@@ -47,67 +54,42 @@ class StrategyBot(Bot):
             self.match_number += 1
             self.pending = queue.Queue()
             self._fallback()
-            self.target = None
-            self.wall_turn = self.hit_turn = -100
-            prompt = (INTERFACE + f'\nSTYLE: {self.style}\n' +
-                      (ROOT / 'prompts' / f'{self.style}.txt').read_text() +
-                      '\nMatch setup: ' + json.dumps({
-                          'arena_width': event.game_setup.arena_width,
-                          'arena_height': event.game_setup.arena_height,
-                          'rounds': event.game_setup.number_of_rounds}))
-            destination = self.artifact_root / self.name / self.match_id
-            self.match_dir = destination
+            self.observations.reset()
+            prompt = match_prompt(self.settings.style, event.game_setup)
+            self.archive = MatchArtifacts(self.artifact_root / self.name / self.match_id)
             self.stats = {'fallback_turns': 0, 'generated_turns': 0, 'failures': 0}
             LOG.info('%s match %s: initial request scheduled', self.name, self.match_id)
-            threading.Thread(target=self._generate, args=(prompt, destination, self.pending, self.match_number),
-                             daemon=True, name=f'{self.name}-strategy').start()
+            threading.Thread(
+                target=generate_strategy,
+                args=(self.provider, prompt, self.agent_arguments(), self.archive, {
+                    'match_number': self.match_number,
+                    **self.provider.describe(), 'route': self.settings.route,
+                }, self.pending),
+                daemon=True,
+                name=f'{self.name}-strategy',
+            ).start()
 
-    def agent_arguments(self):
-        # Shared required arguments: profiles can select providers/models, not the contract.
-        return {'name': self.name, 'instructions': INTERFACE,
-                'output_type': StrategyResponse, 'tools': [], 'handoffs': [],
-                'model_settings': ModelSettings(max_tokens=3000, preserve_raw_usage=True,
-                    timeout=float(os.getenv('LLM_TIMEOUT', '30')),
-                    retry=ModelRetrySettings(max_retries=0))}
-
-    def _generate(self, prompt, destination, result_queue, match_number):
-        # Worker never mutates live bot state. Old matches have their own queues.
-        started = time.monotonic()
-        try:
-            destination.mkdir(parents=True, exist_ok=True)
-            (destination / 'prompt.txt').write_text(prompt)
-            (destination / 'request.json').write_text(json.dumps({
-                'match_number': match_number,
-                'provider': getattr(self.provider, 'provider', type(self.provider).__name__),
-                'model': getattr(self.provider, 'model', 'mock'),
-                'route': getattr(self.provider, 'route', '')}))
-            generated = self.provider.generate(prompt, agent_arguments=self.agent_arguments())
-            raw = generated.content if isinstance(generated, Generation) else generated
-            metadata = generated.metadata if isinstance(generated, Generation) else {}
-            metadata['latency_ms'] = round((time.monotonic() - started) * 1000, 2)
-            (destination / 'generation.json').write_text(json.dumps(metadata, indent=2))
-            (destination / 'response.json').write_text(raw)
-            method = load_strategy(raw)
-            (destination / 'strategy.py').write_text(json.loads(raw)['source'])
-            result_queue.put((method, None))
-        except Exception as error:
-            # Error bodies and exception text may include provider details; log type only.
-            try:
-                (destination / 'error.json').write_text(json.dumps({'error_type': type(error).__name__, 'latency_ms': round((time.monotonic() - started) * 1000, 2)}))
-            except OSError:
-                pass
-            result_queue.put((None, type(error).__name__))
+    def agent_arguments(self) -> dict:
+        """Required SDK arguments stay under the shared base class's control."""
+        return {
+            'name': self.name, 'instructions': INTERFACE,
+            'output_type': StrategyResponse, 'tools': [], 'handoffs': [],
+            'model_settings': ModelSettings(
+                max_tokens=3000, preserve_raw_usage=True, timeout=self.settings.timeout,
+                retry=ModelRetrySettings(max_retries=0),
+                extra_body=self.settings.routing_body(),
+            ),
+        }
 
     def on_game_ended(self, event):
         with self.lock:
-            if self.match_dir:
+            if self.archive:
                 try:
-                    self.match_dir.mkdir(parents=True, exist_ok=True)
-                    (self.match_dir / 'runtime.json').write_text(json.dumps(self.stats, indent=2))
+                    self.archive.write_json('runtime.json', self.stats)
                 except OSError:
                     LOG.warning('%s could not save runtime metrics', self.name)
             self.match_id = None
-            self.match_dir = None
+            self.archive = None
             self.pending = queue.Queue()
             self._fallback()
 
@@ -117,32 +99,16 @@ class StrategyBot(Bot):
     def on_round_started(self, event):
         # No requests here; strategy and memory survive rounds, observations do not.
         with self.lock:
-            self.target = None
-            self.wall_turn = self.hit_turn = -100
+            self.observations.reset()
 
     def on_scanned_bot(self, event):
-        self.target = {'id': event.scanned_bot_id, 'x': event.x, 'y': event.y,
-                       'energy': event.energy, 'direction': event.direction,
-                       'speed': event.speed, 'turn': event.turn_number}
+        self.observations.scanned(event)
 
     def on_hit_wall(self, event):
-        self.wall_turn = event.turn_number
+        self.observations.wall_turn = event.turn_number
 
     def on_hit_by_bullet(self, event):
-        self.hit_turn = event.turn_number
-
-    def observation(self):
-        target = dict(self.target) if self.target else None
-        if target:
-            angle = math.degrees(math.atan2(target['y'] - self.y, target['x'] - self.x))
-            target.update(bearing=self.calc_bearing(angle), gun_bearing=self.calc_gun_bearing(angle),
-                          distance=math.hypot(target['x'] - self.x, target['y'] - self.y))
-        return {key: getattr(self, key) for key in (
-            'turn_number', 'round_number', 'x', 'y', 'direction', 'gun_direction',
-            'energy', 'speed', 'arena_width', 'arena_height')} | {
-                'turn': self.turn_number, 'round': self.round_number, 'target': target,
-                'hit_wall': self.turn_number - self.wall_turn <= 12,
-                'hit_by_bullet': self.turn_number - self.hit_turn <= 12}
+        self.observations.hit_turn = event.turn_number
 
     def choose(self, observation):
         with self.lock:
@@ -173,7 +139,7 @@ class StrategyBot(Bot):
 
     def run(self):
         while self.running:
-            command = self.choose(self.observation())
+            command = self.choose(self.observations.snapshot(self))
             self.target_speed = command['speed']
             self.turn_rate = command['turn']
             self.gun_turn_rate = command['gun_turn']

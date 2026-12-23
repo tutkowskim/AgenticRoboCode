@@ -1,30 +1,19 @@
+"""Start one configured bot from this checkout."""
+import argparse
 import logging
-import os
-from pathlib import Path
-import sys
 
-from .base import ROOT, StrategyBot
-from .profiles import settings
-from .providers import create_provider
+from .base import StrategyBot
+from .config import load_env, load_settings, profiles
+from .paths import ROOT
 
 
-def load_env(path):
-    # Literal KEY=value format; never executes shell content. Environment wins.
-    if path.exists():
-        for line in path.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith('#'):
-                key, value = line.split('=', 1)
-                os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-
-
-def main():
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('name', choices=profiles())
+    args = parser.parse_args()
     load_env(ROOT / '.env')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-    name = sys.argv[1]
-    config = settings(name)
-    provider = create_provider(config['provider'], config['model'], config['route'], config['base_url'], config['api_key_env'])
-    StrategyBot(name, config['style'], provider).start()
+    StrategyBot(load_settings(args.name)).start()
 
 
 if __name__ == '__main__':
