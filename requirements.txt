@@ -1,0 +1,3 @@
+robocode-tank-royale==1.7.0
+pycountry==26.2.16
+websockets==17.4
