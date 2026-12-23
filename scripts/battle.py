@@ -109,6 +109,10 @@ def main(argv=None):
                 assert all(p.poll() is None for p in processes), 'Process exited unexpectedly'
                 assert rounds == args.rounds and turns > 0, results
                 bots = bots[1:] + bots[:1]  # rotate participant ordering between matches
+                # Server 1.7.0 emits GameEnded before stopping its timer/clearing participants.
+                # Starting immediately can race that cleanup and trigger an upstream NPE.
+                if match + 1 < args.matches:
+                    time.sleep(2)
             # Ended events arrive asynchronously at each bot; allow logs to flush.
             time.sleep(.2)
             counts = {}
