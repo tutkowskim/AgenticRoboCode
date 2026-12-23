@@ -27,6 +27,7 @@ class StrategyBot(Bot):
         self.artifact_root = Path(artifact_root or os.getenv('LLM_ARTIFACT_DIR', str(ROOT / 'artifacts')))
         self.lock = threading.RLock()
         self.match_id = None
+        self.match_number = 0
         self.match_dir = None
         self.stats = {}
         self.pending = queue.Queue()
@@ -43,6 +44,7 @@ class StrategyBot(Bot):
         # Called once by the API per game (match), before round 1, including reuse.
         with self.lock:
             self.match_id = uuid.uuid4().hex
+            self.match_number += 1
             self.pending = queue.Queue()
             self._fallback()
             self.target = None
@@ -57,7 +59,7 @@ class StrategyBot(Bot):
             self.match_dir = destination
             self.stats = {'fallback_turns': 0, 'generated_turns': 0, 'failures': 0}
             LOG.info('%s match %s: initial request scheduled', self.name, self.match_id)
-            threading.Thread(target=self._generate, args=(prompt, destination, self.pending),
+            threading.Thread(target=self._generate, args=(prompt, destination, self.pending, self.match_number),
                              daemon=True, name=f'{self.name}-strategy').start()
 
     def agent_arguments(self):
@@ -68,14 +70,15 @@ class StrategyBot(Bot):
                     timeout=float(os.getenv('LLM_TIMEOUT', '30')),
                     retry=ModelRetrySettings(max_retries=0))}
 
-    def _generate(self, prompt, destination, result_queue):
+    def _generate(self, prompt, destination, result_queue, match_number):
         # Worker never mutates live bot state. Old matches have their own queues.
         started = time.monotonic()
         try:
             destination.mkdir(parents=True, exist_ok=True)
             (destination / 'prompt.txt').write_text(prompt)
             (destination / 'request.json').write_text(json.dumps({
-                'provider': type(self.provider).__name__,
+                'match_number': match_number,
+                'provider': getattr(self.provider, 'provider', type(self.provider).__name__),
                 'model': getattr(self.provider, 'model', 'mock'),
                 'route': getattr(self.provider, 'route', '')}))
             generated = self.provider.generate(prompt, agent_arguments=self.agent_arguments())
@@ -90,7 +93,7 @@ class StrategyBot(Bot):
         except Exception as error:
             # Error bodies and exception text may include provider details; log type only.
             try:
-                (destination / 'error.json').write_text(json.dumps({'error_type': type(error).__name__}))
+                (destination / 'error.json').write_text(json.dumps({'error_type': type(error).__name__, 'latency_ms': round((time.monotonic() - started) * 1000, 2)}))
             except OSError:
                 pass
             result_queue.put((None, type(error).__name__))
@@ -150,6 +153,8 @@ class StrategyBot(Bot):
             else:
                 if method:
                     self.decide = MethodType(method, self)
+                    self.stats['activation_turn'] = observation.get('turn')
+                    self.stats['activation_round'] = observation.get('round')
                     LOG.info('%s match %s: generated strategy activated', self.name, self.match_id)
                 else:
                     self.stats['failures'] = self.stats.get('failures', 0) + 1

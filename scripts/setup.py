@@ -18,6 +18,8 @@ try:
         raise SystemExit('Existing Java >=11 required; no runtime will be installed.')
 except (OSError, subprocess.CalledProcessError):
     raise SystemExit('Existing Java >=11 required on PATH; no runtime will be installed.')
-venv.create(ROOT / '.venv', with_pip=True)
 python = ROOT / '.venv' / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
-subprocess.run([str(python), '-m', 'pip', 'install', '-r', str(ROOT / 'requirements.lock.txt')], check=True)
+if not python.exists():
+    venv.create(ROOT / '.venv', with_pip=True)
+subprocess.run([str(python), '-c', 'import sys; assert sys.version_info >= (3, 10), "Project venv requires Python >=3.10"'], check=True)
+subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir', '-r', str(ROOT / 'requirements.lock.txt')], check=True)

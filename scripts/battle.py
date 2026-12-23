@@ -128,7 +128,9 @@ def main(argv=None):
                         file = folder / f'{kind}.json'
                         if file.exists():
                             item[kind] = json.loads(file.read_text())
+                    item['match'] = item.get('request', {}).get('match_number')
                     matches.append(item)
+                matches.sort(key=lambda item: item['match'] or 0)
                 if args.strict:
                     assert len(matches) == args.matches
                     assert all(item['generation']['sdk_requests'] == 1 for item in matches)

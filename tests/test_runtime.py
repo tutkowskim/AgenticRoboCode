@@ -64,6 +64,7 @@ class RuntimeTests(unittest.TestCase):
                 bot.on_game_started(EVENT)  # same object/process, fresh match
                 provider.calls.get(timeout=2)
                 self.assertNotEqual(bot.match_id, first_match)
+                self.assertEqual(bot.match_number, 2)
                 self.assertEqual(bot.strategy_state, {})
                 bot.pending.get(timeout=2)
                 self.assertTrue(provider.calls.empty())
@@ -112,6 +113,8 @@ class RuntimeTests(unittest.TestCase):
         with patch.dict('os.environ', {}, clear=True):
             self.assertEqual(settings('GPTMini')['route'], 'openai')
             self.assertEqual(settings('GPTAzure')['route'], 'azure')
+            self.assertEqual(settings('OpenAIDirect')['provider'], 'openai')
+            self.assertEqual(settings('OpenAIDirect')['model'], 'gpt-4.1-mini')
             self.assertEqual(settings('GPTMini')['model'], settings('GPTAzure')['model'])
             with patch.dict('os.environ', {'BOT_GPTMINI_MODEL': 'custom/model', 'LLM_PROVIDER': 'mock'}):
                 self.assertEqual(settings('GPTMini')['model'], 'custom/model')
@@ -127,6 +130,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(arguments['model_settings'].retry.max_retries, 0)
         generated = MockProvider().generate('STYLE: aggressive', agent_arguments=arguments)
         self.assertEqual(generated.metadata['sdk_requests'], 1)
+        json.dumps(generated.metadata)  # all archived metrics must be JSON serializable
+        bot.on_game_started(EVENT)
+        result = bot.pending.get(timeout=3)
+        self.assertIsNone(result[1])
+        self.assertIsNotNone(result[0])
+        metadata = json.loads((bot.match_dir / 'generation.json').read_text())
+        self.assertEqual(metadata['sdk_requests'], 1)
+        bot.on_game_ended(None)
         bot.decide = MethodType(load_strategy(generated.content), bot)
         self.assertEqual(bot.choose(OBS)['speed'], 8)
 

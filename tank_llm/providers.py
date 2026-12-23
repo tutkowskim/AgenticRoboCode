@@ -1,6 +1,6 @@
 """Provider adapters for one-turn OpenAI Agents SDK strategy generation."""
 import asyncio
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 import json
 import os
 from typing import Protocol
@@ -89,7 +89,8 @@ class AgentsProvider:
                                           run_config=RunConfig(tracing_disabled=True))
                 return Generation(result.final_output.model_dump_json(), {
                     'sdk_requests': result.context_wrapper.usage.requests,
-                    'usage': asdict(result.context_wrapper.usage),
+                    'usage': {key: getattr(result.context_wrapper.usage, key) for key in
+                              ('requests', 'input_tokens', 'output_tokens', 'total_tokens')},
                     'response_ids': [response.response_id for response in result.raw_responses],
                     'raw_usage': [response.raw_usage for response in result.raw_responses]})
             finally:
