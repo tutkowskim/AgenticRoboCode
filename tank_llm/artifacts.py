@@ -1,6 +1,7 @@
 """Non-secret, match-scoped strategy and runtime archives."""
 
 import json
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,10 +13,25 @@ class MatchArtifacts:
     directory: Path
 
     def write_json(self, name: str, value: dict) -> None:
+        payload = json.dumps(value, indent=2)
         self.directory.mkdir(parents=True, exist_ok=True)
-        (self.directory / name).write_text(
-            json.dumps(value, indent=2), encoding="utf-8"
-        )
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.directory,
+                prefix=f".{name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as file:
+                temporary = Path(file.name)
+                file.write(payload)
+            # The reporter may read while a bot's worker is publishing metrics.
+            temporary.replace(self.directory / name)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def save_request(self, prompt: str, metadata: dict) -> None:
         self.write_json("request.json", metadata)

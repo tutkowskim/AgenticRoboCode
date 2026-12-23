@@ -49,9 +49,8 @@ class BattleProcesses:
         )
 
     def assert_running(self) -> None:
-        assert all(process.poll() is None for process in [self.server, *self.bots]), (
-            "Process exited unexpectedly; inspect battle logs"
-        )
+        if any(process.poll() is not None for process in [self.server, *self.bots]):
+            raise RuntimeError("Process exited unexpectedly; inspect battle logs")
 
     def stop(self) -> None:
         processes = [*reversed(self.bots), self.server]

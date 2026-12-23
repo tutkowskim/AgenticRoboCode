@@ -16,17 +16,22 @@ def connect_controller(url, server):
             if time.monotonic() > deadline or server.poll() is not None:
                 raise RuntimeError("Server did not start; see server.log")
             time.sleep(0.1)
-    hello = json.loads(connection.recv(timeout=5))
-    connection.send(
-        json.dumps(
-            {
-                "type": "ControllerHandshake",
-                "sessionId": hello["sessionId"],
-                "name": "Tank LLM Comparison",
-                "version": "1.0",
-            }
+    try:
+        hello = json.loads(connection.recv(timeout=5))
+        connection.send(
+            json.dumps(
+                {
+                    "type": "ControllerHandshake",
+                    "sessionId": hello["sessionId"],
+                    "name": "Tank LLM Comparison",
+                    "version": "1.0",
+                }
+            )
         )
-    )
+    except BaseException:
+        # Ownership only transfers to the caller after a successful handshake.
+        connection.close()
+        raise
     return connection
 
 
@@ -39,7 +44,10 @@ def wait_for_bots(connection, count):
 
 
 def receive(connection, deadline):
-    return json.loads(connection.recv(timeout=max(0.1, deadline - time.monotonic())))
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Timed out waiting for battle controller events")
+    return json.loads(connection.recv(timeout=remaining))
 
 
 def game_setup(participants, rounds):
@@ -86,7 +94,10 @@ def play_matches(connection, bots, matches, rounds, timeout):
             elif kind == "RoundStartedEvent":
                 started_rounds += 1
             elif kind == "GameEndedEventForObserver":
-                assert started_rounds == rounds and ticks > 0, message
+                if started_rounds != rounds or ticks == 0:
+                    raise RuntimeError(
+                        "Battle ended without the expected rounds and ticks"
+                    )
                 results.append(
                     {
                         "match": match + 1,

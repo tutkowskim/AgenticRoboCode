@@ -6,7 +6,7 @@ Pinned official Tank Royale GUI and server 1.7.0 JARs downloaded successfully an
 
 ## Automated tests
 
-`python -m unittest discover -s tests -v`: **12 tests passed**. These cover:
+`python -m unittest discover -s tests -v`: **25 tests passed**, also verified with `python -O -m unittest discover -s tests -v`. These cover:
 
 - No generation before the game-start callback; one call on each new match for all three play-style bots.
 - No extra requests from repeated round-start callbacks or turns.
@@ -21,6 +21,11 @@ Pinned official Tank Royale GUI and server 1.7.0 JARs downloaded successfully an
 - Credentials are resolved outside the provider adapter, including different keys for OpenRouter and direct OpenAI bots.
 - The live provider constructor accepts exactly URL, API key, and model. Keys are absent from representations and archived provider metadata.
 - Independent per-bot configuration overrides, including direct OpenAI selection.
+- Per-bot `BASE_URL` aliases take precedence over global `PROVIDER_URL` settings.
+- Absolute controller deadlines expire despite continuous bot updates or observer ticks, and receive timeouts respect the remaining time budget.
+- Failed controller handshakes close their connections; incomplete matches and exited processes are rejected even under optimized Python.
+- JSON archives expose complete documents through atomic replacement; failed publication preserves the previous document and removes temporary files.
+- Reports wait for delayed bot runtime metrics, time out with diagnostics when metrics are missing, and reject invalid strict telemetry under normal and optimized Python.
 
 ## Real local battles with mock generation
 
@@ -38,6 +43,21 @@ An end-to-end run exposed SDK token-detail objects that were not JSON serializab
 The refactor split configuration, live/mock model adapters, SDK execution, background generation, artifacts, observations, and strategy validation into focused modules. The headless tooling separately owns controller protocol, process cleanup, reporting, and CLI parsing. The play-style run verified the refactored runtime; the comparison run additionally verified the split battle tooling.
 
 `ruff check tank_llm scripts tests` and `ruff format --check tank_llm scripts tests` both passed using the pinned project-local development tool. Compilation and `pip check` passed as well. Production dependency pins are unchanged; the formatter/linter is declared separately in `requirements-dev.txt`.
+
+## Reliability review verification
+
+The review corrected controller deadline handling, URL override precedence, concurrent JSON publication/report collection, and battle checks that previously disappeared with `python -O`. Reports now wait for all expected runtime files for up to five seconds, replacing the fixed 0.2-second delay. These are confirmed defects in the previous implementation; resource isolation for hostile generated strategies remains a separate hardening recommendation.
+
+Both documented offline battle commands passed again after these changes, each using two matches of two rounds with reused bot processes:
+
+| Command | Bots | Observer ticks per match | Local evidence |
+| --- | --- | --- | --- |
+| `python scripts/smoke.py` | Aggressive, Defensive, Evasive | 1254, 1007 | [Report](artifacts/battle-1ea060c0807846d5aa6b9637cf38e587/report.json) |
+| `python scripts/battle.py --mock --strict --matches 2 --rounds 2` | GPTMini, GPTAzure, ClaudeHaiku, GeminiFlash | 2554, 2400 | [Report](artifacts/battle-ac5a4b0fb4204111ba85c85b4a6b6270/report.json) |
+
+All 14 bot-match archives recorded exactly one SDK request, both fallback and generated turns, and zero runtime failures. Lint, formatting, compilation, dependency consistency, and the normal/optimized unit suites passed. `python -m pip wheel --no-deps --no-cache-dir --wheel-dir /private/tmp/agenticrobocode-review-wheels .` successfully built `tank_llm-0.1.0-py3-none-any.whl`; this verifies wheel construction, not standalone installation outside the documented checkout workflow. The build backend was installed only in pip's isolated temporary environment. Generated `build/` and `tank_llm.egg-info/` files were removed afterward.
+
+The sandbox initially blocked localhost sockets and downloading the build backend; these checks passed when retried with those permissions. No paid model calls or native GUI interactions were performed.
 
 ## Not verified
 

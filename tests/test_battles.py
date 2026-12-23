@@ -1,0 +1,132 @@
+"""Battle deadlines, protocol failures, and lifecycle verification."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from tank_llm.artifacts import MatchArtifacts
+from tank_llm.battles.controller import (
+    connect_controller,
+    play_matches,
+    receive,
+    wait_for_bots,
+)
+from tank_llm.battles.processes import BattleProcesses
+from tank_llm.battles.reports import collect_report
+
+
+class ControllerTests(unittest.TestCase):
+    def test_receive_uses_remaining_time_and_rejects_expired_deadline(self):
+        connection = Mock()
+        connection.recv.return_value = '{"type": "BotListUpdate", "bots": []}'
+        with patch("tank_llm.battles.controller.time.monotonic", return_value=10):
+            self.assertEqual(receive(connection, 10.05)["type"], "BotListUpdate")
+            self.assertAlmostEqual(connection.recv.call_args.kwargs["timeout"], 0.05)
+            connection.reset_mock()
+            with self.assertRaises(TimeoutError):
+                receive(connection, 10)
+            connection.recv.assert_not_called()
+
+    def test_bot_updates_cannot_extend_join_deadline(self):
+        connection = Mock()
+        connection.recv.return_value = '{"type": "BotListUpdate", "bots": []}'
+        with patch(
+            "tank_llm.battles.controller.time.monotonic", side_effect=[0, 1, 16]
+        ):
+            with self.assertRaises(TimeoutError):
+                wait_for_bots(connection, 2)
+        self.assertEqual(connection.recv.call_count, 1)
+
+    def test_ticks_cannot_extend_match_deadline(self):
+        connection = Mock()
+        connection.recv.return_value = '{"type": "TickEventForObserver"}'
+        with patch("tank_llm.battles.controller.time.monotonic", side_effect=[0, 1, 3]):
+            with self.assertRaises(TimeoutError):
+                play_matches(connection, [], matches=1, rounds=1, timeout=2)
+        self.assertEqual(connection.recv.call_count, 1)
+
+    def test_handshake_failure_closes_connection(self):
+        for failure in (TimeoutError(), ValueError()):
+            with self.subTest(failure=type(failure).__name__):
+                connection = Mock()
+                connection.recv.side_effect = failure
+                with patch(
+                    "tank_llm.battles.controller.connect", return_value=connection
+                ):
+                    with self.assertRaises(type(failure)):
+                        connect_controller("ws://localhost", Mock())
+                connection.close.assert_called_once()
+
+    def test_completed_match_has_requested_rounds_and_ticks(self):
+        connection = Mock()
+        connection.recv.side_effect = [
+            json.dumps({"type": "RoundStartedEvent"}),
+            json.dumps({"type": "TickEventForObserver"}),
+            json.dumps({"type": "GameEndedEventForObserver", "results": []}),
+        ]
+        result = play_matches(connection, [], matches=1, rounds=1, timeout=2)
+        self.assertEqual(result, [{"match": 1, "ticks": 1, "rounds": 1, "scores": []}])
+
+    def test_incomplete_match_is_rejected(self):
+        connection = Mock()
+        connection.recv.return_value = json.dumps(
+            {"type": "GameEndedEventForObserver", "results": []}
+        )
+        with self.assertRaises(RuntimeError):
+            play_matches(connection, [], matches=1, rounds=1, timeout=2)
+
+
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.output = Path(temporary.name)
+        self.archive = MatchArtifacts(
+            self.output / "strategies" / "Example" / "match-id"
+        )
+        self.archive.write_json("request.json", {"match_number": 1})
+        self.archive.write_json("generation.json", {"sdk_requests": 1})
+        self.runtime = {"fallback_turns": 1, "generated_turns": 1}
+        (self.output / "Example.log").write_text(
+            "initial request scheduled\ngenerated strategy activated\n",
+            encoding="utf-8",
+        )
+        self.processes = SimpleNamespace(bots=[SimpleNamespace(pid=123)])
+
+    def collect(self):
+        return collect_report(
+            self.output, ["Example"], 1, True, [], self.processes, True
+        )
+
+    def test_report_waits_for_bot_runtime_metrics(self):
+        def finish_match(_delay):
+            self.archive.write_json("runtime.json", self.runtime)
+
+        with patch(
+            "tank_llm.battles.reports.time.sleep", side_effect=finish_match
+        ) as sleep:
+            report = self.collect()
+        sleep.assert_called_once()
+        self.assertEqual(report["telemetry"]["Example"][0]["runtime"], self.runtime)
+
+    def test_missing_runtime_metrics_time_out(self):
+        with patch("tank_llm.battles.reports.time.monotonic", side_effect=[0, 6]):
+            with self.assertRaisesRegex(TimeoutError, "Example"):
+                self.collect()
+
+    def test_strict_report_rejects_missing_or_invalid_telemetry(self):
+        self.archive.write_json("runtime.json", self.runtime)
+        for generation in ({"sdk_requests": 2}, {}):
+            with self.subTest(generation=generation):
+                self.archive.write_json("generation.json", generation)
+                with self.assertRaises(RuntimeError):
+                    self.collect()
+
+    def test_exited_process_is_rejected(self):
+        server = Mock()
+        server.poll.return_value = 1
+        with self.assertRaises(RuntimeError):
+            BattleProcesses(self.output, server, "ws://localhost").assert_running()

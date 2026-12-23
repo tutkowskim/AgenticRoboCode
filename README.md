@@ -88,6 +88,8 @@ Each selected live bot can incur one paid request per match, even if strategy va
 
 Every run prints an artifact directory containing `scores.csv`, `report.json`, server/bot logs, and per-match strategies. Reports include score, rank, damage, wins, request/activation counts, generation latency, SDK usage, and fallback/generated turn counts. Compare GPTMini with GPTAzure to hold the model fixed while changing the inference provider. Comparisons across different models and providers measure their combined effect. Fallback time, generation failures, random arena placement, and small sample sizes affect results; inspect telemetry alongside scores.
 
+`--match-timeout` limits each match even while observer messages keep arriving. Before collecting reports, the launcher waits up to five seconds for every bot's final runtime metrics; missing metrics fail with a diagnostic pointing to the artifacts. JSON metrics are published atomically so reporting cannot read partially written files. Strict lifecycle checks remain active under `python -O`.
+
 Each bot folder defines its own connection. For example, `bots/GPTMini/agent.json` contains:
 
 ```json
@@ -121,7 +123,7 @@ BOT_GPTMINI_MODEL=your-model-id
 YOUR_PROVIDER_API_KEY=your-key
 ```
 
-The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Use `LLM_PROVIDER=mock` (or `BOT_GPTMINI_PROVIDER=mock`) for offline development; live endpoint selection comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30), and `MOCK_DELAY` controls the offline model delay.
+The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Both per-bot URL spellings take precedence over both global spellings; within the same scope, `PROVIDER_URL` wins over `BASE_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Use `LLM_PROVIDER=mock` (or `BOT_GPTMINI_PROVIDER=mock`) for offline development; live endpoint selection comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30), and `MOCK_DELAY` controls the offline model delay.
 
 Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled, and exception bodies are not logged.
 

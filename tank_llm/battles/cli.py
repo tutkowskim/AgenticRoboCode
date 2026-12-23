@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import time
 import uuid
 
 from ..config import load_env, profiles
@@ -57,9 +56,8 @@ def main(argv=None):
             for name in args.bots:
                 processes.start_bot(name, args.mock)
             bots = wait_for_bots(connection, len(args.bots))
-            assert not list((output / "strategies").glob("*/*/prompt.txt")), (
-                "Prefetch detected"
-            )
+            if list((output / "strategies").glob("*/*/prompt.txt")):
+                raise RuntimeError("Prefetch detected")
             results = play_matches(
                 connection,
                 bots,
@@ -68,8 +66,6 @@ def main(argv=None):
                 args.match_timeout,
             )
             processes.assert_running()
-            # Ended events reach bots asynchronously; allow metrics/logs to flush.
-            time.sleep(0.2)
             report = collect_report(
                 output,
                 args.bots,

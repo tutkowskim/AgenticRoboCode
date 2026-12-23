@@ -65,6 +65,29 @@ class ConfigurationTests(unittest.TestCase):
             self.assertTrue(load_settings("GPTAzure").mock)
             self.assertIsNone(load_settings("GPTMini").routing_body())
 
+    def test_provider_url_alias_respects_configuration_precedence(self):
+        cases = [
+            (
+                {"BOT_GPTMINI_BASE_URL": "bot-alias", "LLM_PROVIDER_URL": "global"},
+                "bot-alias",
+            ),
+            (
+                {
+                    "BOT_GPTMINI_PROVIDER_URL": "bot",
+                    "BOT_GPTMINI_BASE_URL": "bot-alias",
+                },
+                "bot",
+            ),
+            ({"LLM_PROVIDER_URL": "global", "LLM_BASE_URL": "global-alias"}, "global"),
+            ({"LLM_BASE_URL": "global-alias"}, "global-alias"),
+        ]
+        for environment, expected in cases:
+            with (
+                self.subTest(environment=environment),
+                patch.dict("os.environ", environment, clear=True),
+            ):
+                self.assertEqual(load_settings("GPTMini").provider_url, expected)
+
     def test_environment_wins_over_dotenv(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ".env"

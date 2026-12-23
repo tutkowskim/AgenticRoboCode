@@ -57,11 +57,19 @@ def load_settings(name: str) -> BotSettings:
     def value(key: str, global_key: str, default: str = "") -> str:
         return os.getenv(prefix + key, os.getenv(global_key, default))
 
-    # Keep BASE_URL as a compatibility alias; PROVIDER_URL is the preferred spelling.
-    provider_url = value(
-        "PROVIDER_URL",
-        "LLM_PROVIDER_URL",
-        value("BASE_URL", "LLM_BASE_URL", profile["provider_url"]),
+    # Resolve scope before spelling: both per-bot spellings beat global settings.
+    provider_url = next(
+        (
+            os.environ[key]
+            for key in (
+                prefix + "PROVIDER_URL",
+                prefix + "BASE_URL",
+                "LLM_PROVIDER_URL",
+                "LLM_BASE_URL",
+            )
+            if key in os.environ
+        ),
+        profile["provider_url"],
     )
     key_env = value("API_KEY_ENV", "LLM_API_KEY_ENV", profile["api_key_env"])
     return BotSettings(
