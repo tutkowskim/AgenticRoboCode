@@ -62,7 +62,7 @@ For an external server you can launch bots directly, for example `bots/GPTMini/G
 
 ## Compare models and providers
 
-All comparison bots use the identical `balanced` prompt and strategy contract. Their names and model routing are configured in `profiles.json`:
+All comparison bots use the identical `balanced` prompt and strategy contract. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
 
 | Bot | SDK provider | Model | OpenRouter inference provider |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ All comparison bots use the identical `balanced` prompt and strategy contract. T
 | GeminiFlash | OpenRouter | `google/gemini-2.5-flash-lite` | `google-ai-studio` |
 | OpenAIDirect | OpenAI directly | `gpt-4.1-mini` | — |
 
-The default headless comparison selects the first four. Set `OPENROUTER_API_KEY` in `.env` and leave `LLM_PROVIDER`, `LLM_MODEL`, and `OPENROUTER_ROUTE` unset to preserve individual profile settings:
+The default headless comparison selects the first four. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
 
 ```sh
 .venv/bin/python scripts/battle.py --matches 5 --rounds 3
@@ -88,31 +88,48 @@ Each selected live bot can incur one paid request per match, even if strategy va
 
 Every run prints an artifact directory containing `scores.csv`, `report.json`, server/bot logs, and per-match strategies. Reports include score, rank, damage, wins, request/activation counts, generation latency, SDK usage, and fallback/generated turn counts. Compare GPTMini with GPTAzure to hold the model fixed while changing the inference provider. Comparisons across different models and providers measure their combined effect. Fallback time, generation failures, random arena placement, and small sample sizes affect results; inspect telemetry alongside scores.
 
-Configuration precedence is **per-bot environment > global environment > profile defaults**. Prefixes use uppercase bot names, for example:
+Each bot folder defines its own connection. For example, `bots/GPTMini/agent.json` contains:
 
-```dotenv
-BOT_GPTMINI_PROVIDER=openrouter
-BOT_GPTMINI_MODEL=openai/gpt-4.1-mini
-BOT_GPTMINI_ROUTE=azure
+```json
+{
+  "style": "balanced",
+  "provider_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "model": "openai/gpt-4.1-mini",
+  "route": "openai"
+}
 ```
 
-Supported providers: `openrouter`, `openai`, `compatible`, and `mock`. A `compatible` profile uses the SDK's OpenAI Chat Completions adapter with an explicit endpoint and credential variable name:
+`api_key_env` names an environment variable; never put the credential itself in JSON. `OpenAIDirect/agent.json` instead specifies `https://api.openai.com/v1`, `OPENAI_API_KEY`, and `gpt-4.1-mini`. A custom OpenAI-compatible service needs only its URL, credential variable name, and model ID. Its endpoint must support Chat Completions and JSON-schema structured output.
+
+The live provider has exactly three constructor parameters:
+
+```python
+from tank_llm.providers import ModelProvider
+
+provider = ModelProvider(provider_url, api_key, model)
+```
+
+Configuration loading resolves the credential before constructing this adapter. The provider opens and closes model connections; it does not load environment variables, construct agents, run agents, or select routing. The shared base supplies the required SDK arguments, including optional OpenRouter routing. Agent execution and background generation have their own modules.
+
+Configuration precedence is **per-bot environment > global environment > bot-folder JSON**. Optional per-bot overrides use uppercase names:
 
 ```dotenv
-BOT_GPTMINI_PROVIDER=compatible
-BOT_GPTMINI_MODEL=your-model-id
-BOT_GPTMINI_BASE_URL=https://your-provider.example/v1
+BOT_GPTMINI_PROVIDER_URL=https://your-provider.example/v1
 BOT_GPTMINI_API_KEY_ENV=YOUR_PROVIDER_API_KEY
+BOT_GPTMINI_MODEL=your-model-id
 YOUR_PROVIDER_API_KEY=your-key
 ```
 
-The endpoint must support Chat Completions and JSON-schema structured output. For global defaults use `LLM_PROVIDER`, `LLM_MODEL`, `OPENROUTER_ROUTE`, `LLM_BASE_URL`, and `LLM_API_KEY_ENV`. `LLM_TIMEOUT` controls request timeout in seconds (default 30). Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. Tracing is disabled; credentials and exception bodies are never archived or logged by this application.
+The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Use `LLM_PROVIDER=mock` (or `BOT_GPTMINI_PROVIDER=mock`) for offline development; live endpoint selection comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30), and `MOCK_DELAY` controls the offline model delay.
+
+Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled, and exception bodies are not logged.
 
 ## Strategy interface and lifecycle
 
 `StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, Pydantic output schema, empty tools/handoffs, token limit, timeout, and zero retry policy. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker for each game-start event. Mock mode uses a custom SDK `Model`, so it exercises the same Agent, Runner, and output-schema path.
 
-The complete model-facing contract is `tank_llm/strategy.py::INTERFACE`. The only generated method is:
+The complete model-facing contract is `tank_llm/strategies/contract.py::INTERFACE`. The only generated method is:
 
 ```python
 def decide(self, observation):
@@ -128,6 +145,23 @@ Artifacts live at `artifacts/<bot>/<match-id>/` (or `LLM_ARTIFACT_DIR`): `prompt
 
 The restricted loader reduces accidental misuse; it is **not an OS security sandbox or a hard CPU/memory limit**. Run only model outputs you trust on this machine. For hostile strategy sources, add process isolation before expanding the allowed Python subset.
 
+## Code organization
+
+| Module | Responsibility |
+| --- | --- |
+| `base.py` | Bot API lifecycle, required agent arguments, instance patching, local game loop |
+| `config.py` | Discover bot-folder definitions and resolve environment values |
+| `providers/` | Three-argument live adapter, provider protocol, offline model |
+| `agent_runner.py`, `generation.py` | One SDK turn and asynchronous generation job |
+| `artifacts.py` | Non-secret per-match archives |
+| `observations.py`, `prompts.py` | Event tracking and match prompt construction |
+| `strategies/` | Response contract, action validation, source loading, fallback |
+| `battles/` | Controller protocol, process ownership, reporting, CLI |
+| `scripts/` | Small checkout launch/bootstrap entry points |
+| `tests/` | Separate configuration, provider, lifecycle, and strategy tests |
+
+To add a bot, copy an existing bot folder, rename its metadata/launch files and update the bot name in their contents, then set its own `agent.json`. Discovery is automatic; there is no central registry to update.
+
 ## Verification
 
 ```sh
@@ -135,6 +169,14 @@ The restricted loader reduces accidental misuse; it is **not an OS security sand
 .venv/bin/python -m pip check
 .venv/bin/python scripts/smoke.py
 .venv/bin/python scripts/battle.py --mock --strict --matches 2 --rounds 2
+```
+
+Development formatting and lint checks use a project-local pinned tool:
+
+```sh
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/ruff check tank_llm scripts tests
+.venv/bin/ruff format --check tank_llm scripts tests
 ```
 
 See `VERIFICATION.md` for the actual tested environment, battle evidence, and limits. Live paid model calls and native GUI interaction require separate verification; mocked transport tests verify SDK request formatting and the single-request error path without credentials.

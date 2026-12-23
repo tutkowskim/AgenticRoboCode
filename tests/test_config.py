@@ -33,12 +33,17 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_credentials_are_resolved_before_constructing_provider(self):
         with patch.dict(
-            "os.environ", {"OPENROUTER_API_KEY": "private-key"}, clear=True
+            "os.environ",
+            {"OPENROUTER_API_KEY": "private-key", "OPENAI_API_KEY": "direct-key"},
+            clear=True,
         ):
             settings = load_settings("GPTMini")
             provider = model_source(settings)
             self.assertIsInstance(provider, ModelProvider)
             self.assertEqual(provider.api_key, "private-key")
+            direct = model_source(load_settings("OpenAIDirect"))
+            self.assertEqual(direct.api_key, "direct-key")
+            self.assertEqual(direct.provider_url, "https://api.openai.com/v1")
             self.assertNotIn("private-key", repr(settings))
             self.assertNotIn("private-key", json.dumps(provider.describe()))
 
