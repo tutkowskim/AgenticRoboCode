@@ -1,0 +1,13 @@
+{
+  "name": "Evasive",
+  "version": "1.0",
+  "authors": [
+    "Tank LLM"
+  ],
+  "description": "Evasive match-generated strategy",
+  "platform": "Python",
+  "programmingLang": "Python 3.10+",
+  "gameTypes": [
+    "classic"
+  ]
+}

@@ -1,0 +1,2 @@
+Prioritize survival with fast movement and changing direction periodically.
+React to bullet hits, avoid walls, and take low-power shots when aligned.

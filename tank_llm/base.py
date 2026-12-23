@@ -1,0 +1,141 @@
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import queue
+import threading
+from types import MethodType
+import uuid
+
+from robocode_tank_royale.bot_api import Bot, BotInfo
+from .providers import create_provider
+from .strategy import INTERFACE, actions, fallback, load_strategy
+
+ROOT = Path(__file__).resolve().parents[1]
+LOG = logging.getLogger(__name__)
+
+
+class StrategyBot(Bot):
+    def __init__(self, name, style, provider=None, artifact_root=None):
+        super().__init__(BotInfo.from_file(str(ROOT / 'bots' / name / f'{name}.json')))
+        self.name = name
+        self.style = style
+        self.provider = provider if provider is not None else create_provider()
+        self.artifact_root = Path(artifact_root or ROOT / 'artifacts')
+        self.lock = threading.RLock()
+        self.match_id = None
+        self.pending = queue.Queue()
+        self.strategy_state = {}
+        self.decide = MethodType(fallback, self)
+        self.target = None
+        self.wall_turn = self.hit_turn = -100
+
+    def _fallback(self):
+        self.decide = MethodType(fallback, self)
+        self.strategy_state = {}
+
+    def on_game_started(self, event):
+        # Called once by the API per game (match), before round 1, including reuse.
+        with self.lock:
+            self.match_id = uuid.uuid4().hex
+            self.pending = queue.Queue()
+            self._fallback()
+            self.target = None
+            self.wall_turn = self.hit_turn = -100
+            prompt = (INTERFACE + f'\nSTYLE: {self.style}\n' +
+                      (ROOT / 'prompts' / f'{self.style}.txt').read_text() +
+                      '\nMatch setup: ' + json.dumps({
+                          'arena_width': event.game_setup.arena_width,
+                          'arena_height': event.game_setup.arena_height,
+                          'rounds': event.game_setup.number_of_rounds}))
+            destination = self.artifact_root / self.name / self.match_id
+            LOG.info('%s match %s: initial request scheduled', self.name, self.match_id)
+            threading.Thread(target=self._generate, args=(prompt, destination, self.pending),
+                             daemon=True, name=f'{self.name}-strategy').start()
+
+    def _generate(self, prompt, destination, result_queue):
+        # Worker never mutates live bot state. Old matches have their own queues.
+        try:
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / 'prompt.txt').write_text(prompt)
+            (destination / 'request.json').write_text(json.dumps({
+                'provider': type(self.provider).__name__,
+                'model': getattr(self.provider, 'model', 'mock')}))
+            raw = self.provider.generate(prompt)
+            (destination / 'response.json').write_text(raw)
+            method = load_strategy(raw)
+            (destination / 'strategy.py').write_text(json.loads(raw)['source'])
+            result_queue.put((method, None))
+        except Exception as error:
+            # Error bodies and exception text may include provider details; log type only.
+            result_queue.put((None, type(error).__name__))
+
+    def on_game_ended(self, event):
+        with self.lock:
+            self.match_id = None
+            self.pending = queue.Queue()
+            self._fallback()
+
+    def on_game_aborted(self, event):
+        self.on_game_ended(event)
+
+    def on_round_started(self, event):
+        # No requests here; strategy and memory survive rounds, observations do not.
+        with self.lock:
+            self.target = None
+            self.wall_turn = self.hit_turn = -100
+
+    def on_scanned_bot(self, event):
+        self.target = {'id': event.scanned_bot_id, 'x': event.x, 'y': event.y,
+                       'energy': event.energy, 'direction': event.direction,
+                       'speed': event.speed, 'turn': event.turn_number}
+
+    def on_hit_wall(self, event):
+        self.wall_turn = event.turn_number
+
+    def on_hit_by_bullet(self, event):
+        self.hit_turn = event.turn_number
+
+    def observation(self):
+        target = dict(self.target) if self.target else None
+        if target:
+            angle = math.degrees(math.atan2(target['y'] - self.y, target['x'] - self.x))
+            target.update(bearing=self.calc_bearing(angle), gun_bearing=self.calc_gun_bearing(angle),
+                          distance=math.hypot(target['x'] - self.x, target['y'] - self.y))
+        return {key: getattr(self, key) for key in (
+            'turn_number', 'round_number', 'x', 'y', 'direction', 'gun_direction',
+            'energy', 'speed', 'arena_width', 'arena_height')} | {
+                'turn': self.turn_number, 'round': self.round_number, 'target': target,
+                'hit_wall': self.turn_number - self.wall_turn <= 12,
+                'hit_by_bullet': self.turn_number - self.hit_turn <= 12}
+
+    def choose(self, observation):
+        with self.lock:
+            try:
+                method, error = self.pending.get_nowait()
+            except queue.Empty:
+                pass
+            else:
+                if method:
+                    self.decide = MethodType(method, self)
+                    LOG.info('%s match %s: generated strategy activated', self.name, self.match_id)
+                else:
+                    LOG.warning('%s generation failed (%s); using fallback', self.name, error)
+            try:
+                return actions(self.decide(observation))
+            except Exception as error:
+                LOG.warning('%s strategy failed (%s); using fallback', self.name, type(error).__name__)
+                self._fallback()
+                return actions(self.decide(observation))
+
+    def run(self):
+        while self.running:
+            command = self.choose(self.observation())
+            self.target_speed = command['speed']
+            self.turn_rate = command['turn']
+            self.gun_turn_rate = command['gun_turn']
+            self.radar_turn_rate = command['radar_turn']
+            if command['fire'] > 0:
+                self.set_fire(command['fire'])
+            self.go()
