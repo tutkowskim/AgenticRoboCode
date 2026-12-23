@@ -4,6 +4,8 @@ from pathlib import Path
 import sys
 
 from .base import ROOT, StrategyBot
+from .profiles import settings
+from .providers import create_provider
 
 
 def load_env(path):
@@ -20,8 +22,9 @@ def main():
     load_env(ROOT / '.env')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     name = sys.argv[1]
-    styles = {'Aggressive': 'aggressive', 'Defensive': 'defensive', 'Evasive': 'evasive'}
-    StrategyBot(name, styles[name]).start()
+    config = settings(name)
+    provider = create_provider(config['provider'], config['model'], config['route'])
+    StrategyBot(name, config['style'], provider).start()
 
 
 if __name__ == '__main__':

@@ -1,0 +1,13 @@
+{
+  "name": "GPTAzure",
+  "version": "1.0",
+  "authors": [
+    "Tank LLM"
+  ],
+  "description": "openai/gpt-4.1-mini via OpenRouter/azure",
+  "platform": "Python",
+  "programmingLang": "Python 3.10+",
+  "gameTypes": [
+    "classic"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "ClaudeHaiku",
+  "version": "1.0",
+  "authors": [
+    "Tank LLM"
+  ],
+  "description": "anthropic/claude-haiku-4.5 via OpenRouter/anthropic",
+  "platform": "Python",
+  "programmingLang": "Python 3.10+",
+  "gameTypes": [
+    "classic"
+  ]
+}
