@@ -24,7 +24,7 @@ class BattleProcesses:
     bots: list = field(default_factory=list)
     logs: list = field(default_factory=list)
 
-    def start_bot(self, name: str, mock: bool) -> None:
+    def start_bot(self, name: str) -> None:
         log = (self.output / f"{name}.log").open("w", encoding="utf-8")
         self.logs.append(log)
         env = dict(
@@ -32,9 +32,6 @@ class BattleProcesses:
             SERVER_URL=self.url,
             LLM_ARTIFACT_DIR=str(self.output / "strategies"),
         )
-        if mock:
-            env.update(LLM_PROVIDER="mock", MOCK_DELAY="0.3")
-            env["BOT_" + name.upper() + "_PROVIDER"] = "mock"
         env.pop("SERVER_SECRET", None)
         launcher = BOT_ROOT / name / (name + (".cmd" if os.name == "nt" else ".sh"))
         command = ["cmd", "/c", str(launcher)] if os.name == "nt" else [str(launcher)]

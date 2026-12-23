@@ -3,11 +3,14 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tank_llm.artifacts import MatchArtifacts
+from tank_llm.battles.cli import main, parse_arguments
 from tank_llm.battles.controller import (
     connect_controller,
     play_matches,
@@ -97,9 +100,7 @@ class ReportTests(unittest.TestCase):
         self.processes = SimpleNamespace(bots=[SimpleNamespace(pid=123)])
 
     def collect(self):
-        return collect_report(
-            self.output, ["Example"], 1, True, [], self.processes, True
-        )
+        return collect_report(self.output, ["Example"], 1, True, [], self.processes)
 
     def test_report_waits_for_bot_runtime_metrics(self):
         def finish_match(_delay):
@@ -130,3 +131,27 @@ class ReportTests(unittest.TestCase):
         server.poll.return_value = 1
         with self.assertRaises(RuntimeError):
             BattleProcesses(self.output, server, "ws://localhost").assert_running()
+
+
+class BattleCommandTests(unittest.TestCase):
+    def test_offline_flag_is_not_accepted(self):
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            parse_arguments(["--mock"])
+        self.assertEqual(error.exception.code, 2)
+
+    def test_strict_validation_can_be_used_with_configured_providers(self):
+        self.assertTrue(parse_arguments(["--strict"]).strict)
+
+    def test_missing_credentials_fail_before_downloading_or_starting_processes(self):
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch("tank_llm.battles.cli.load_env"),
+            patch("tank_llm.battles.cli.download") as download,
+            patch("tank_llm.battles.cli.start_processes") as start,
+        ):
+            with self.assertRaisesRegex(
+                SystemExit, "GPTMini: provider API key is missing"
+            ):
+                main([])
+        download.assert_not_called()
+        start.assert_not_called()

@@ -2,6 +2,5 @@
 
 from .base import ModelSource
 from .compatible import ModelProvider
-from .mock import MockProvider
 
-__all__ = ["ModelProvider", "ModelSource", "MockProvider"]
+__all__ = ["ModelProvider", "ModelSource"]

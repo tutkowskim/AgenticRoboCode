@@ -39,7 +39,7 @@ def wait_for_runtime(output: Path, names: list[str], match_count: int, timeout=5
         time.sleep(min(0.05, remaining))
 
 
-def collect_report(output, names, match_count, strict, results, processes, mock):
+def collect_report(output, names, match_count, strict, results, processes):
     wait_for_runtime(output, names, match_count)
     counts, measurements = {}, {}
     for name in names:
@@ -74,7 +74,6 @@ def collect_report(output, names, match_count, strict, results, processes, mock)
         "results": results,
         "bot_pids": [process.pid for process in processes.bots],
         "request_counts": counts,
-        "mock": mock,
         "processes_reused": True,
         "telemetry": measurements,
     }

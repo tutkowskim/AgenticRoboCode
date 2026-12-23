@@ -4,9 +4,12 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from tank_llm.__main__ import main
 from tank_llm.config import load_env, load_settings, model_source, profiles
 from tank_llm.paths import BOT_ROOT
 from tank_llm.providers import ModelProvider
@@ -53,7 +56,6 @@ class ConfigurationTests(unittest.TestCase):
             {
                 "BOT_GPTMINI_MODEL": "custom/model",
                 "BOT_GPTMINI_PROVIDER_URL": "https://custom.example/v1",
-                "LLM_PROVIDER": "mock",
             },
             clear=True,
         ):
@@ -62,8 +64,47 @@ class ConfigurationTests(unittest.TestCase):
                 load_settings("GPTMini").provider_url, "https://custom.example/v1"
             )
             self.assertNotEqual(load_settings("GPTAzure").model, "custom/model")
-            self.assertTrue(load_settings("GPTAzure").mock)
             self.assertIsNone(load_settings("GPTMini").routing_body())
+
+    def test_removed_offline_settings_cannot_replace_the_configured_provider(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "OPENROUTER_API_KEY": "test-key",
+                "LLM_PROVIDER": "mock",
+                "BOT_GPTMINI_PROVIDER": "mock",
+                "MOCK_DELAY": "unused",
+            },
+            clear=True,
+        ):
+            provider = model_source(load_settings("GPTMini"))
+        self.assertIsInstance(provider, ModelProvider)
+        self.assertEqual(provider.provider_url, "https://openrouter.ai/api/v1")
+
+    def test_provider_requires_credentials_before_starting(self):
+        for key in ("", "   "):
+            with (
+                self.subTest(key=key),
+                patch.dict("os.environ", {"OPENROUTER_API_KEY": key}, clear=True),
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "GPTMini: provider API key is missing"
+                ):
+                    model_source(load_settings("GPTMini"))
+
+    def test_bot_command_requires_credentials_before_constructing_bot(self):
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch("sys.argv", ["tank_llm", "GPTMini"]),
+            patch("tank_llm.__main__.load_env"),
+            patch("tank_llm.__main__.StrategyBot") as bot,
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            with self.assertRaises(SystemExit) as error:
+                main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("GPTMini: provider API key is missing", stderr.getvalue())
+        bot.assert_not_called()
 
     def test_provider_url_alias_respects_configuration_precedence(self):
         cases = [

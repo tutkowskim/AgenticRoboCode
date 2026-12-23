@@ -17,9 +17,7 @@ class BotSettings:
     api_key: str = field(repr=False)
     model: str
     route: str = ""
-    mock: bool = False
     timeout: float = 30
-    mock_delay: float = 0.1
     artifact_root: Path = ROOT / "artifacts"
 
     def routing_body(self) -> dict | None:
@@ -79,16 +77,17 @@ def load_settings(name: str) -> BotSettings:
         api_key=os.getenv(key_env, ""),
         model=value("MODEL", "LLM_MODEL", profile["model"]),
         route=value("ROUTE", "OPENROUTER_ROUTE", profile.get("route", "")),
-        mock=value("PROVIDER", "LLM_PROVIDER") == "mock",
         timeout=float(os.getenv("LLM_TIMEOUT", "30")),
-        mock_delay=float(os.getenv("MOCK_DELAY", "0.1")),
         artifact_root=Path(os.getenv("LLM_ARTIFACT_DIR", str(ROOT / "artifacts"))),
     )
 
 
 def model_source(settings: BotSettings):
-    from .providers import MockProvider, ModelProvider
+    from .providers import ModelProvider
 
-    if settings.mock:
-        return MockProvider(settings.mock_delay)
+    if not settings.api_key.strip():
+        raise ValueError(
+            f"{settings.name}: provider API key is missing; set its configured "
+            "credential environment variable or add it to .env"
+        )
     return ModelProvider(settings.provider_url, settings.api_key, settings.model)

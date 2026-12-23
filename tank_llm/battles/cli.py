@@ -4,7 +4,7 @@ import argparse
 import json
 import uuid
 
-from ..config import load_env, profiles
+from ..config import load_env, load_settings, model_source, profiles
 from ..paths import ROOT
 from ..portable import download
 from .controller import connect_controller, play_matches, wait_for_bots
@@ -23,10 +23,9 @@ def parse_arguments(argv=None):
     parser.add_argument("--matches", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument(
-        "--mock", action="store_true", help="Force all selected bots to mock"
-    )
-    parser.add_argument(
-        "--strict", action="store_true", help="Assert mock lifecycle invariants"
+        "--strict",
+        action="store_true",
+        help="Require successful strategy generation and activation in every match",
     )
     parser.add_argument("--match-timeout", type=int, default=180)
     args = parser.parse_args(argv)
@@ -40,21 +39,24 @@ def parse_arguments(argv=None):
         parser.error(
             "Use positive matches/rounds/timeout and at least two distinct bots"
         )
-    if args.strict and not args.mock:
-        parser.error("--strict requires --mock")
     return args
 
 
 def main(argv=None):
     args = parse_arguments(argv)
     load_env(ROOT / ".env")
+    try:
+        for name in args.bots:
+            model_source(load_settings(name))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     jar = download("server")
     output = ROOT / "artifacts" / ("battle-" + uuid.uuid4().hex)
     output.mkdir(parents=True)
     with start_processes(jar, output) as processes:
         with connect_controller(processes.url, processes.server) as connection:
             for name in args.bots:
-                processes.start_bot(name, args.mock)
+                processes.start_bot(name)
             bots = wait_for_bots(connection, len(args.bots))
             if list((output / "strategies").glob("*/*/prompt.txt")):
                 raise RuntimeError("Prefetch detected")
@@ -73,7 +75,6 @@ def main(argv=None):
                 args.strict,
                 results,
                 processes,
-                args.mock,
             )
             write_report(output, report)
             print(

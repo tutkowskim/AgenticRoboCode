@@ -24,25 +24,19 @@ On Windows, use an existing compatible interpreter, for example `py -3.12 script
 
 `requirements.txt` declares the main dependencies; `requirements.lock.txt` pins the full tested environment used by setup. Release JAR downloads verify pinned official SHA-256 digests and reuse valid files.
 
-## Run a battle without credentials
+## Run a provider-backed smoke battle
+
+Set `OPENROUTER_API_KEY` in `.env` before launching bots. Every bot uses its configured provider endpoint; missing credentials stop startup with a clear error.
 
 ```sh
 .venv/bin/python scripts/smoke.py
 ```
 
-This downloads the official server JAR if needed, launches it with `java -jar`, starts the Aggressive, Defensive, and Evasive bot launchers, and plays **two matches of two rounds in the same three processes**. It asserts no prefetch, one SDK model request and activation per bot per match, and both fallback and generated turns. All child processes are stopped afterward.
-
-Exercise the model comparison profiles offline:
-
-```sh
-.venv/bin/python scripts/battle.py --mock --strict --matches 2 --rounds 2
-```
-
-`--mock` overrides every selected bot's provider; no key or network model access is needed. Mock comparisons verify plumbing and reporting, not model quality.
+This downloads the official server JAR if needed, launches it with `java -jar`, starts the Aggressive, Defensive, and Evasive bot launchers, and plays **two matches of two rounds in the same three processes**. It makes up to six paid model requests and checks no prefetch, one SDK model request and activation per bot per match, and both fallback and generated turns. All child processes are stopped afterward. Provider errors, invalid output, or a bot dying before activation can fail this strict check; inspect the saved artifacts.
 
 ## Run the portable GUI
 
-For offline play, set `LLM_PROVIDER=mock` in `.env`, then:
+Configure the selected bots' API keys in `.env`, then:
 
 ```sh
 .venv/bin/python scripts/launch.py
@@ -123,13 +117,15 @@ BOT_GPTMINI_MODEL=your-model-id
 YOUR_PROVIDER_API_KEY=your-key
 ```
 
-The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Both per-bot URL spellings take precedence over both global spellings; within the same scope, `PROVIDER_URL` wins over `BASE_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Use `LLM_PROVIDER=mock` (or `BOT_GPTMINI_PROVIDER=mock`) for offline development; live endpoint selection comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30), and `MOCK_DELAY` controls the offline model delay.
+The corresponding global overrides are `LLM_PROVIDER_URL`, `LLM_API_KEY_ENV`, and `LLM_MODEL`; `BASE_URL` remains a compatibility alias for `PROVIDER_URL`. Both per-bot URL spellings take precedence over both global spellings; within the same scope, `PROVIDER_URL` wins over `BASE_URL`. Routing can be overridden with `BOT_GPTMINI_ROUTE` or `OPENROUTER_ROUTE`. Routing is applied only to the OpenRouter endpoint. Provider selection always comes from the URL. `LLM_TIMEOUT` controls request timeout in seconds (default 30).
+
+The mock provider has been removed. Delete obsolete `LLM_PROVIDER`, `BOT_<NAME>_PROVIDER`, and `MOCK_DELAY` entries from existing environments or `.env` files; these settings are no longer used. The local movement fallback still runs while a provider request is pending or after a generation/strategy failure.
 
 Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled, and exception bodies are not logged.
 
 ## Strategy interface and lifecycle
 
-`StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, Pydantic output schema, empty tools/handoffs, token limit, timeout, and zero retry policy. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker for each game-start event. Mock mode uses a custom SDK `Model`, so it exercises the same Agent, Runner, and output-schema path.
+`StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, Pydantic output schema, empty tools/handoffs, token limit, timeout, and zero retry policy. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker for each game-start event.
 
 The complete model-facing contract is `tank_llm/strategies/contract.py::INTERFACE`. The only generated method is:
 
@@ -153,7 +149,7 @@ The restricted loader reduces accidental misuse; it is **not an OS security sand
 | --- | --- |
 | `base.py` | Bot API lifecycle, required agent arguments, instance patching, local game loop |
 | `config.py` | Discover bot-folder definitions and resolve environment values |
-| `providers/` | Three-argument live adapter, provider protocol, offline model |
+| `providers/` | Three-argument provider adapter and provider protocol |
 | `agent_runner.py`, `generation.py` | One SDK turn and asynchronous generation job |
 | `artifacts.py` | Non-secret per-match archives |
 | `observations.py`, `prompts.py` | Event tracking and match prompt construction |
@@ -169,8 +165,13 @@ To add a bot, copy an existing bot folder, rename its metadata/launch files and 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m pip check
+```
+
+Unit tests intercept HTTP requests from the production provider adapter; they need no credentials or network access. Provider-backed battle checks require the selected bots' API keys and can incur charges:
+
+```sh
 .venv/bin/python scripts/smoke.py
-.venv/bin/python scripts/battle.py --mock --strict --matches 2 --rounds 2
+.venv/bin/python scripts/battle.py --strict --matches 2 --rounds 2
 ```
 
 Development formatting and lint checks use a project-local pinned tool:

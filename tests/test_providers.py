@@ -8,7 +8,7 @@ from unittest.mock import patch
 from openai import RateLimitError
 
 from tank_llm.agent_runner import run_agent
-from tank_llm.providers import MockProvider, ModelProvider
+from tank_llm.providers import ModelProvider
 from tank_llm.strategies import load_strategy
 from tests.helpers import EVENT, OBS, BotTestCase
 
@@ -32,14 +32,15 @@ class ProviderTests(BotTestCase):
             },
         )
 
-    def test_agents_sdk_mock_and_required_arguments(self):
+    def test_agents_sdk_provider_and_required_arguments(self):
         bot = self.bot()
+        self.assertIsInstance(bot.provider, ModelProvider)
         arguments = bot.agent_arguments()
         self.assertEqual(arguments["name"], "Aggressive")
         self.assertEqual(arguments["tools"], [])
         self.assertEqual(arguments["handoffs"], [])
         self.assertEqual(arguments["model_settings"].retry.max_retries, 0)
-        generated = run_agent(MockProvider(delay=0), "STYLE: aggressive", arguments)
+        generated = run_agent(bot.provider, "STYLE: aggressive", arguments)
         self.assertEqual(generated.metadata["sdk_requests"], 1)
         json.dumps(generated.metadata)  # all archived metrics must be JSON serializable
         bot.on_game_started(EVENT)

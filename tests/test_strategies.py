@@ -3,7 +3,7 @@
 import json
 
 from tank_llm.strategies import actions, fallback, load_strategy
-from tests.helpers import EVENT, OBS, BotTestCase, BrokenProvider
+from tests.helpers import EVENT, OBS, BotTestCase, BrokenResponses
 
 
 class StrategyTests(BotTestCase):
@@ -19,7 +19,7 @@ class StrategyTests(BotTestCase):
             ),
         ]:
             with self.subTest(payload=type(payload).__name__):
-                bot = self.bot(BrokenProvider(payload))
+                bot = self.bot(BrokenResponses(payload))
                 bot.on_game_started(EVENT)
                 result = bot.pending.get(timeout=3)
                 bot.pending.put(result)
