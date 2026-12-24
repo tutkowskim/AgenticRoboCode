@@ -18,7 +18,7 @@ def match_prompt(game_setup) -> str:
         "strategy is ready. A quick initial strategy that you later revise is "
         "optimal for this challenge: submit a simple, valid strategy promptly, "
         "then use revise_strategy to improve it during play, respecting the "
-        "30-second revision cooldown.\n"
+        "10-second revision cooldown.\n"
         "Choose your own playing style and strategy for this match. "
         "Evaluate the arena setup and available observations, consider tactical "
         "tradeoffs, and implement the approach you judge most likely to win. "

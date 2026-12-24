@@ -68,7 +68,7 @@ def verify_strategy(version: int, source: str) -> dict:
                 "energy": 5,
                 "target": {**target, "energy": 0},
                 "revision_pending": True,
-                "revision_cooldown": 30,
+                "revision_cooldown": 10,
             },
             {"round": 2},
         ]

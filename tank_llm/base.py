@@ -23,7 +23,7 @@ from .strategies.verification import validate_strategy
 from .telemetry import record_match
 
 LOG = logging.getLogger(__name__)
-REVISION_INTERVAL_SECONDS = 30
+REVISION_INTERVAL_SECONDS = 10
 
 
 class StrategyBot(Bot):

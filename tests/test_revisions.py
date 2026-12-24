@@ -105,7 +105,7 @@ class RevisionTests(BotTestCase):
         )
         self.assertEqual(metadata["kind"], "revision")
 
-    def test_cooldown_allows_revision_at_30_seconds(self):
+    def test_cooldown_allows_revision_at_10_seconds(self):
         responses = SequenceResponses([payload(REVISER)] * 3)
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
@@ -114,18 +114,22 @@ class RevisionTests(BotTestCase):
         bot.choose({**OBS, "turn": 100})
         self.finish_attempt(bot)
 
-        self.clock.monotonic.return_value = 1029.999
+        initial_prompt = user_prompt(responses.calls.get_nowait())
+        self.assertIn("once every 10 real seconds", initial_prompt)
+        self.assertIn("10-second revision cooldown", initial_prompt)
+
+        self.clock.monotonic.return_value = 1009.999
         self.assertEqual(bot.choose({**OBS, "turn": 200})["speed"], 6)
         self.assertAlmostEqual(bot.strategy_state["cooldown"], 0.001)
         self.assertEqual(bot.stats["revision_requests"], 1)
         self.assertEqual(bot.stats["generation_attempts"], 2)
 
-        self.clock.monotonic.return_value = 1030
+        self.clock.monotonic.return_value = 1010
         bot.choose({**OBS, "turn": 201})
         self.finish_attempt(bot)
         self.assertEqual(bot.stats["revision_requests"], 2)
         self.assertEqual(bot.stats["generation_attempts"], 3)
-        self.assertEqual(responses.calls.qsize(), 3)
+        self.assertEqual(responses.calls.qsize(), 2)
 
     def test_fresh_round_bypasses_revision_cooldown_without_resetting_it(self):
         responses = SequenceResponses([payload(REVISER)] * 4)
@@ -142,8 +146,8 @@ class RevisionTests(BotTestCase):
         bot.choose({**OBS, "turn": 100})
         self.assertEqual(bot.stats["generation_attempts"], 3)
         self.assertEqual(bot.stats["revision_requests"], 1)
-        self.assertEqual(bot.strategy_state["cooldown"], 30)
-        self.clock.monotonic.return_value += 30
+        self.assertEqual(bot.strategy_state["cooldown"], 10)
+        self.clock.monotonic.return_value += 10
         bot.choose({**OBS, "turn": 100})
         self.finish_attempt(bot)
         self.assertEqual(bot.stats["revision_requests"], 2)
@@ -157,7 +161,7 @@ class RevisionTests(BotTestCase):
         for _ in range(10):
             bot.choose({**OBS, "turn": 100})
             self.finish_attempt(bot)
-            self.clock.monotonic.return_value += 30
+            self.clock.monotonic.return_value += 10
         self.assertEqual(bot.stats["generation_attempts"], 11)
         self.assertEqual(bot.stats["revision_requests"], 10)
         self.assertEqual(bot.stats["generation_retries"], 0)
@@ -214,7 +218,7 @@ class RevisionTests(BotTestCase):
         self.assertEqual(bot.stats["generation_retries"], 5)
         self.assertEqual(bot.stats["status"], "active")
 
-        self.clock.monotonic.return_value += 30
+        self.clock.monotonic.return_value += 10
         bot.choose({**OBS, "turn": 200})
         _, command = self.finish_attempt(bot)
         self.assertEqual(command["speed"], 8)

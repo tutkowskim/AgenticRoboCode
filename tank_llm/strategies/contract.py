@@ -21,7 +21,7 @@ gun_turn [-20,20], radar_turn [-45,45], fire [0,3] (0 means no shot).
 The returned dict may also include "revise_strategy": a nonempty string asking
 the LLM to revise this strategy, with your reason and requested improvements.
 Choose when revision is useful based on observations and private memory.
-Revisions are unlimited, but accepted at most once every 30 real seconds and
+Revisions are unlimited, but accepted at most once every 10 real seconds and
 only when no generation is pending. The first revision has no cooldown.
 The current strategy keeps running while the replacement is generated and
 verified. A replacement starts with empty strategy_state. Requests made during
