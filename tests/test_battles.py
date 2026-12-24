@@ -91,8 +91,24 @@ class ReportTests(unittest.TestCase):
             self.output / "strategies" / "Example" / "match-id"
         )
         self.archive.write_json("request.json", {"match_number": 1})
-        self.archive.write_json("generation.json", {"sdk_requests": 1})
-        self.runtime = {"fallback_turns": 1, "generated_turns": 1}
+        self.generation = {
+            "sdk_requests": 1,
+            "verification": {
+                "tool": "validate_strategy",
+                "passed": True,
+                "checks_run": 5,
+            },
+        }
+        self.archive.write_json("generation.json", self.generation)
+        self.attempt = MatchArtifacts(self.archive.directory / "attempts/01")
+        self.attempt.write_json("generation.json", self.generation)
+        self.runtime = {
+            "idle_turns": 1,
+            "generated_turns": 1,
+            "generation_attempts": 1,
+            "activations": 1,
+            "status": "active",
+        }
         (self.output / "Example.log").write_text(
             "initial request scheduled\ngenerated strategy activated\n",
             encoding="utf-8",
@@ -126,6 +142,41 @@ class ReportTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.collect()
 
+    def test_report_counts_retries_and_accepts_recovered_failures(self):
+        self.attempt.write_json(
+            "error.json", {"reason": "Unsupported Python syntax: NotIn"}
+        )
+        second = MatchArtifacts(self.archive.directory / "attempts/02")
+        second.write_json("generation.json", self.generation)
+        self.runtime.update(generation_attempts=2, failures=1)
+        self.archive.write_json("runtime.json", self.runtime)
+        report = self.collect()
+        self.assertEqual(
+            report["request_counts"]["Example"], {"requests": 2, "activations": 1}
+        )
+        self.assertEqual(len(report["telemetry"]["Example"][0]["attempts"]), 2)
+
+    def test_strict_report_rejects_exhausted_or_over_budget_matches(self):
+        for values in (
+            {"status": "exhausted"},
+            {"generation_attempts": 7},
+            {"status": "pending"},
+        ):
+            with self.subTest(values=values):
+                self.archive.write_json("runtime.json", {**self.runtime, **values})
+                with self.assertRaises(RuntimeError):
+                    self.collect()
+
+    def test_strict_report_requires_tool_verification(self):
+        self.archive.write_json("runtime.json", self.runtime)
+        for verification in ({}, {"tool": "validate_strategy", "passed": False}):
+            with self.subTest(verification=verification):
+                self.archive.write_json(
+                    "generation.json", {"sdk_requests": 1, "verification": verification}
+                )
+                with self.assertRaises(RuntimeError):
+                    self.collect()
+
     def test_exited_process_is_rejected(self):
         server = Mock()
         server.poll.return_value = 1
@@ -134,6 +185,15 @@ class ReportTests(unittest.TestCase):
 
 
 class BattleCommandTests(unittest.TestCase):
+    def test_advanced_models_can_be_selected_together(self):
+        names = ["GPTAstra", "ClaudeOpus", "GeminiCarbon"]
+        self.assertEqual(parse_arguments(["--bots", *names]).bots, names)
+
+    def test_default_comparison_selects_each_model_once(self):
+        self.assertEqual(
+            parse_arguments([]).bots, ["GPTMini", "ClaudeHaiku", "GeminiFlash"]
+        )
+
     def test_offline_flag_is_not_accepted(self):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
             parse_arguments(["--mock"])

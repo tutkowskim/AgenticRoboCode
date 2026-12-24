@@ -33,7 +33,16 @@ SOURCE = (
 )
 
 
-def response(content: str) -> httpx2.Response:
+def response(content: str, *, tool_call: bool = True) -> httpx2.Response:
+    message = {"role": "assistant", "content": None if tool_call else content}
+    if tool_call:
+        message["tool_calls"] = [
+            {
+                "id": "strategy-validation",
+                "type": "function",
+                "function": {"name": "validate_strategy", "arguments": content},
+            }
+        ]
     return httpx2.Response(
         200,
         json={
@@ -44,8 +53,8 @@ def response(content: str) -> httpx2.Response:
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": content},
-                    "finish_reason": "stop",
+                    "message": message,
+                    "finish_reason": "tool_calls" if tool_call else "stop",
                 }
             ],
             "usage": {
@@ -62,13 +71,16 @@ def successful_response(request):
 
 
 class ControlledResponses:
-    def __init__(self):
+    def __init__(self, payload=None):
         self.calls = queue.Queue()
         self.release = threading.Event()
+        self.payload = payload
 
     def __call__(self, request):
         self.calls.put(json.loads(request.content))
         self.release.wait(3)
+        if self.payload is not None:
+            return response(self.payload)
         return successful_response(request)
 
 
@@ -80,6 +92,19 @@ class BrokenResponses:
         if isinstance(self.payload, Exception):
             raise self.payload
         return response(self.payload)
+
+
+class SequenceResponses:
+    def __init__(self, payloads):
+        self.payloads = iter(payloads)
+        self.calls = queue.Queue()
+
+    def __call__(self, request):
+        self.calls.put(json.loads(request.content))
+        payload = next(self.payloads)
+        if isinstance(payload, Exception):
+            raise payload
+        return response(payload)
 
 
 class BotTestCase(unittest.TestCase):
@@ -102,7 +127,7 @@ class BotTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def bot(self, handler=None, name="Aggressive", **overrides):
+    def bot(self, handler=None, name="GPTMini", **overrides):
         settings = replace(
             load_settings(name),
             **{
@@ -111,4 +136,11 @@ class BotTestCase(unittest.TestCase):
             },
         )
         self.handlers[settings.api_key] = handler or successful_response
-        return StrategyBot(settings, artifact_root=Path(self.temp.name))
+        bot = StrategyBot(settings, artifact_root=Path(self.temp.name))
+        self.addCleanup(bot.on_game_ended, None)
+        return bot
+
+    def finish_attempt(self, bot, observation=OBS):
+        result = bot.pending.get(timeout=3)
+        bot.pending.put(result)
+        return result, bot.choose(observation)

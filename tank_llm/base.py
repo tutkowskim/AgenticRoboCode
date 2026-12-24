@@ -12,12 +12,13 @@ from robocode_tank_royale.bot_api import Bot, BotInfo
 
 from .artifacts import MatchArtifacts
 from .config import BotSettings, model_source
-from .generation import generate_strategy
+from .generation import MAX_ATTEMPTS, MAX_RETRIES, generate_strategy, retry_prompt
 from .observations import ObservationTracker
 from .paths import BOT_ROOT
 from .prompts import match_prompt
 from .providers import ModelSource
-from .strategies import INTERFACE, StrategyResponse, actions, fallback
+from .strategies import INTERFACE, actions
+from .strategies.verification import validate_strategy
 
 LOG = logging.getLogger(__name__)
 
@@ -42,13 +43,69 @@ class StrategyBot(Bot):
         self.archive = None
         self.stats = {}
         self.pending = queue.Queue()
+        self.generation_pending = False
+        self.prompt = ""
+        self.last_response = None
         self.strategy_state = {}
-        self.decide = MethodType(fallback, self)
+        self.decide = None
         self.observations = ObservationTracker()
 
-    def _fallback(self):
-        self.decide = MethodType(fallback, self)
+    def _clear_strategy(self):
+        self.decide = None
         self.strategy_state = {}
+
+    def _schedule_generation(self, error=None, response=None):
+        """Called under the bot lock; all failure paths share this match budget."""
+        if self.match_id is None or self.generation_pending:
+            return
+        attempt = self.stats["generation_attempts"] + 1
+        if attempt > MAX_ATTEMPTS:
+            self.stats["status"] = "exhausted"
+            LOG.error(
+                "%s match %s: retry limit reached (%s retries); remaining idle",
+                self.name,
+                self.match_id,
+                MAX_RETRIES,
+            )
+            return
+        self.stats["generation_attempts"] = attempt
+        self.stats["status"] = "pending"
+        self.generation_pending = True
+        prompt = retry_prompt(self.prompt, error, response) if error else self.prompt
+        if attempt == 1:
+            LOG.info("%s match %s: initial request scheduled", self.name, self.match_id)
+        else:
+            LOG.info(
+                "%s match %s: retry %s/%s scheduled (%s)",
+                self.name,
+                self.match_id,
+                attempt - 1,
+                MAX_RETRIES,
+                error,
+            )
+        threading.Thread(
+            target=generate_strategy,
+            args=(
+                self.provider,
+                prompt,
+                self.agent_arguments(),
+                self.archive,
+                {
+                    "match_number": self.match_number,
+                    "attempt": attempt,
+                    **self.provider.describe(),
+                    "route": self.settings.route,
+                },
+                self.pending,
+            ),
+            daemon=True,
+            name=f"{self.name}-strategy-{attempt}",
+        ).start()
+
+    def _idle(self):
+        if self.match_id is not None:
+            self.stats["idle_turns"] += 1
+        return actions({})
 
     def on_game_started(self, event):
         # Called once by the API per game (match), before round 1, including reuse.
@@ -56,46 +113,43 @@ class StrategyBot(Bot):
             self.match_id = uuid.uuid4().hex
             self.match_number += 1
             self.pending = queue.Queue()
-            self._fallback()
+            self.generation_pending = False
+            self.last_response = None
+            self._clear_strategy()
             self.observations.reset()
-            prompt = match_prompt(self.settings.style, event.game_setup)
+            self.prompt = match_prompt(event.game_setup)
             self.archive = MatchArtifacts(
                 self.artifact_root / self.name / self.match_id
             )
-            self.stats = {"fallback_turns": 0, "generated_turns": 0, "failures": 0}
-            LOG.info("%s match %s: initial request scheduled", self.name, self.match_id)
-            threading.Thread(
-                target=generate_strategy,
-                args=(
-                    self.provider,
-                    prompt,
-                    self.agent_arguments(),
-                    self.archive,
-                    {
-                        "match_number": self.match_number,
-                        **self.provider.describe(),
-                        "route": self.settings.route,
-                    },
-                    self.pending,
-                ),
-                daemon=True,
-                name=f"{self.name}-strategy",
-            ).start()
+            self.stats = {
+                "idle_turns": 0,
+                "generated_turns": 0,
+                "failures": 0,
+                "generation_attempts": 0,
+                "activations": 0,
+            }
+            self._schedule_generation()
 
     def agent_arguments(self) -> dict:
         """Required SDK arguments stay under the shared base class's control."""
+        routing = self.settings.routing_body()
         return {
             "name": self.name,
             "instructions": INTERFACE,
-            "output_type": StrategyResponse,
-            "tools": [],
+            "output_type": str,
+            "tools": [validate_strategy],
             "handoffs": [],
+            "tool_use_behavior": "stop_on_first_tool",
             "model_settings": ModelSettings(
-                max_tokens=3000,
+                max_tokens=self.settings.max_tokens,
                 preserve_raw_usage=True,
                 timeout=self.settings.timeout,
                 retry=ModelRetrySettings(max_retries=0),
-                extra_body=self.settings.routing_body(),
+                tool_choice="validate_strategy",
+                # OpenRouter's strict parameter filter rejects this field even
+                # when false. The runner still requires exactly one tool call.
+                parallel_tool_calls=None if routing is not None else False,
+                extra_body=routing,
             ),
         }
 
@@ -109,7 +163,10 @@ class StrategyBot(Bot):
             self.match_id = None
             self.archive = None
             self.pending = queue.Queue()
-            self._fallback()
+            self.generation_pending = False
+            self.last_response = None
+            self.prompt = ""
+            self._clear_strategy()
 
     def on_game_aborted(self, event):
         self.on_game_ended(event)
@@ -131,12 +188,17 @@ class StrategyBot(Bot):
     def choose(self, observation):
         with self.lock:
             try:
-                method, error = self.pending.get_nowait()
+                result = self.pending.get_nowait()
             except queue.Empty:
                 pass
             else:
-                if method:
-                    self.decide = MethodType(method, self)
+                self.generation_pending = False
+                self.last_response = result.response
+                if result.method is not None:
+                    self.strategy_state = {}
+                    self.decide = MethodType(result.method, self)
+                    self.stats["status"] = "active"
+                    self.stats["activations"] += 1
                     self.stats["activation_turn"] = observation.get("turn")
                     self.stats["activation_round"] = observation.get("round")
                     LOG.info(
@@ -146,28 +208,39 @@ class StrategyBot(Bot):
                     )
                 else:
                     self.stats["failures"] = self.stats.get("failures", 0) + 1
-                    LOG.warning(
-                        "%s generation failed (%s); using fallback", self.name, error
-                    )
+                    LOG.warning("%s generation failed (%s)", self.name, result.error)
+                    self._schedule_generation(result.error, result.response)
+            if self.decide is None:
+                return self._idle()
             try:
                 command = actions(self.decide(observation))
-                key = (
-                    "fallback_turns"
-                    if self.decide.__func__ is fallback
-                    else "generated_turns"
-                )
-                self.stats[key] = self.stats.get(key, 0) + 1
+                self.stats["generated_turns"] = self.stats.get("generated_turns", 0) + 1
                 return command
             except Exception as error:
                 self.stats["failures"] = self.stats.get("failures", 0) + 1
-                self.stats["fallback_turns"] = self.stats.get("fallback_turns", 0) + 1
+                reason = f"{type(error).__name__} during strategy execution or action validation"
                 LOG.warning(
-                    "%s strategy failed (%s); using fallback",
+                    "%s strategy failed (%s)",
                     self.name,
-                    type(error).__name__,
+                    reason,
                 )
-                self._fallback()
-                return actions(self.decide(observation))
+                if self.archive is not None:
+                    attempt = self.stats["generation_attempts"]
+                    details = {
+                        "error_type": type(error).__name__,
+                        "reason": reason,
+                        "attempt": attempt,
+                    }
+                    try:
+                        MatchArtifacts(
+                            self.archive.directory / "attempts" / f"{attempt:02d}"
+                        ).write_json("error.json", details)
+                        self.archive.write_json("error.json", details)
+                    except OSError:
+                        LOG.warning("%s could not save strategy error", self.name)
+                self._clear_strategy()
+                self._schedule_generation(reason, self.last_response)
+                return self._idle()
 
     def run(self):
         while self.running:
@@ -176,6 +249,5 @@ class StrategyBot(Bot):
             self.turn_rate = command["turn"]
             self.gun_turn_rate = command["gun_turn"]
             self.radar_turn_rate = command["radar_turn"]
-            if command["fire"] > 0:
-                self.set_fire(command["fire"])
+            self.set_fire(command["fire"])
             self.go()

@@ -5,18 +5,56 @@ import json
 import time
 from pathlib import Path
 
+from ..generation import MAX_ATTEMPTS
+
+
+def read_metrics(folder: Path) -> dict:
+    metrics = {}
+    for kind in ("request", "generation", "runtime", "error"):
+        path = folder / f"{kind}.json"
+        try:
+            content = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            # A pending retry may replace the latest attempt after the match ends.
+            continue
+        metrics[kind] = json.loads(content)
+    return metrics
+
 
 def telemetry(output: Path, name: str) -> list[dict]:
     matches = []
     for folder in sorted((output / "strategies" / name).glob("*")):
-        item = {"match_id": folder.name}
-        for kind in ("request", "generation", "runtime", "error"):
-            path = folder / f"{kind}.json"
-            if path.exists():
-                item[kind] = json.loads(path.read_text(encoding="utf-8"))
+        item = {"match_id": folder.name, **read_metrics(folder)}
+        item["attempts"] = [
+            {"attempt": int(path.name), **read_metrics(path)}
+            for path in sorted((folder / "attempts").glob("[0-9][0-9]"))
+        ]
         item["match"] = item.get("request", {}).get("match_number")
         matches.append(item)
     return sorted(matches, key=lambda item: item["match"] or 0)
+
+
+def successful_match(item: dict) -> bool:
+    runtime = item.get("runtime", {})
+    attempts = item.get("attempts", [])
+    count = runtime.get("generation_attempts", 0)
+    return (
+        1 <= count <= MAX_ATTEMPTS
+        and runtime.get("status") == "active"
+        and 1 <= runtime.get("activations", 0) <= count
+        and runtime.get("generated_turns", 0) > 0
+        and item.get("generation", {}).get("sdk_requests") == 1
+        and item.get("generation", {}).get("verification", {}).get("passed") is True
+        and item.get("generation", {}).get("verification", {}).get("tool")
+        == "validate_strategy"
+        and len(attempts) == count
+        and [attempt["attempt"] for attempt in attempts] == list(range(1, count + 1))
+        and all(
+            attempt.get("generation", {}).get("sdk_requests") == 1
+            or ("generation" not in attempt and "error" in attempt)
+            for attempt in attempts
+        )
+    )
 
 
 def wait_for_runtime(output: Path, names: list[str], match_count: int, timeout=5):
@@ -44,27 +82,23 @@ def collect_report(output, names, match_count, strict, results, processes):
     counts, measurements = {}, {}
     for name in names:
         log = (output / f"{name}.log").read_text(encoding="utf-8")
-        counts[name] = {
-            "requests": log.count("initial request scheduled"),
-            "activations": log.count("generated strategy activated"),
-        }
         if "Traceback" in log:
             raise RuntimeError(
                 f"{name} raised an exception; inspect {output / (name + '.log')}"
             )
         matches = telemetry(output, name)
+        counts[name] = {
+            "requests": sum(
+                item.get("runtime", {}).get("generation_attempts", 0)
+                for item in matches
+            ),
+            "activations": sum(
+                item.get("runtime", {}).get("activations", 0) for item in matches
+            ),
+        }
         if strict:
-            if (
-                counts[name] != {"requests": match_count, "activations": match_count}
-                or "strategy failed" in log
-                or "generation failed" in log
-                or len(matches) != match_count
-                or any(
-                    item.get("generation", {}).get("sdk_requests") != 1
-                    or item.get("runtime", {}).get("fallback_turns", 0) <= 0
-                    or item.get("runtime", {}).get("generated_turns", 0) <= 0
-                    for item in matches
-                )
+            if len(matches) != match_count or not all(
+                successful_match(item) for item in matches
             ):
                 raise RuntimeError(
                     f"{name} failed strict lifecycle validation; inspect {output}"

@@ -20,7 +20,7 @@ class ModelProvider:
     async def open_model(self) -> AsyncIterator[Model]:
         if not self.api_key:
             raise ValueError("Configured provider credential is missing")
-        # Client and Runner retries are disabled to preserve one request per match.
+        # The bot owns the shared retry budget; client/Runner retries stay disabled.
         async with AsyncOpenAI(
             base_url=self.provider_url, api_key=self.api_key, max_retries=0
         ) as client:

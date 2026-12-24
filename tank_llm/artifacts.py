@@ -12,6 +12,10 @@ from .agent_runner import Generation
 class MatchArtifacts:
     directory: Path
 
+    def clear_generation(self) -> None:
+        for name in ("generation.json", "response.json", "strategy.py", "error.json"):
+            (self.directory / name).unlink(missing_ok=True)
+
     def write_json(self, name: str, value: dict) -> None:
         payload = json.dumps(value, indent=2)
         self.directory.mkdir(parents=True, exist_ok=True)
