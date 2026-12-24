@@ -2,6 +2,10 @@
 
 A portable Robocode Tank Royale 1.7.0 project using the official Python Bot API and OpenAI Agents SDK 0.29.0. Each bot chooses its own playing style and starts every **round** with an empty strategy and memory, requests a fresh Python strategy, then executes the generated method locally. No strategy is prefetched at match start: the bot stays idle while generation runs, and request latency is part of the challenge. Strategies can request unlimited LLM revisions, at most once every 30 real seconds, while continuing to play until a verified replacement is ready. Failures can trigger up to five recovery retries per match, separate from revisions. Bots remain idle when no usable strategy is available; there is no fallback strategy. A match contains multiple rounds. Revisions are requested by the strategy rather than automatically on a timer or turn; each new round always requires a fresh strategy.
 
+## Demo
+
+![GPTSol, GPTAstra, and GPTMini maneuvering and firing in a Tank Royale battle](docs/media/battle-demo.gif)
+
 ## Setup
 
 Requires an **existing Java 11+ and Python 3.10+**, internet access for initial downloads, and a desktop for the GUI. Nothing installs Java, Python, or Tank Royale system-wide. Python packages stay in `.venv`; JARs stay in `.runtime`. Run from this repository:
