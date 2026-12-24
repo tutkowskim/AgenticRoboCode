@@ -1,6 +1,6 @@
 # Match-generated Tank Royale bots
 
-A portable Robocode Tank Royale 1.7.0 project using the official Python Bot API and OpenAI Agents SDK 0.29.0. Each bot requests one Python strategy when a **match** starts, uses a local fallback while waiting, then executes its generated method locally. A match contains multiple rounds. No model calls happen per round or per turn.
+A portable Robocode Tank Royale 1.7.0 project using the official Python Bot API and OpenAI Agents SDK 0.29.0. Each bot chooses its own playing style and generates a Python strategy when a **match** starts, then executes its generated method locally. Failures can trigger up to five retries per match: six attempts total. Bots remain idle while waiting and after exhausting the retry budget; there is no fallback strategy. A match contains multiple rounds. Successful strategies do not trigger periodic model calls per round or turn.
 
 ## Setup
 
@@ -19,7 +19,7 @@ All included bots use OpenRouter. Set `OPENROUTER_API_KEY` in `.env`; it is the 
 If `python3` is older than 3.10, invoke setup with a compatible Python already on your machine. On the development machine, the existing runtime was:
 
 ```sh
-/Users/marktutkowski/.local/share/uv/python/cpython-3.12.11-macos-aarch64-none/bin/python3 scripts/setup.py
+python3 scripts/setup.py
 ```
 
 On Windows, use an existing compatible interpreter, for example `py -3.12 scripts/setup.py`, then `.venv\Scripts\python.exe` in place of `.venv/bin/python`. Bot `.cmd` launchers are included. Windows execution has not been tested.
@@ -34,7 +34,7 @@ Set `OPENROUTER_API_KEY` in `.env` before launching bots. Every bot uses its con
 .venv/bin/python scripts/smoke.py
 ```
 
-This downloads the official server JAR if needed, launches it with `java -jar`, starts the Aggressive, Defensive, and Evasive bot launchers, and plays **two matches of two rounds in the same three processes**. It makes up to six paid model requests and checks no prefetch, one SDK model request and activation per bot per match, and both fallback and generated turns. All child processes are stopped afterward. Provider errors, invalid output, or a bot dying before activation can fail this strict check; inspect the saved artifacts.
+This downloads the official server JAR if needed, launches it with `java -jar`, starts the GPTMini, ClaudeHaiku, and GeminiFlash bot launchers, and plays **two matches of two rounds in the same three processes**. Including retries, it can make up to 36 paid model requests. It checks no prefetch, bounded request counts, successful strategy activation, and generated turns in every match. All child processes are stopped afterward. Exhausted retries or a bot dying before activation can fail this strict check; inspect the saved artifacts. The arena continues running while a bot waits for generation.
 
 ## Run the portable GUI
 
@@ -52,30 +52,46 @@ The launcher runs `java -jar .runtime/robocode-tankroyale-gui-1.7.0.jar` from th
 4. Select bots in **Bot Directories**, click **Boot**, then move the connected entries from **Joined Bots** into **Selected Bots**.
 5. Click **Start Battle**. Start another battle with the same booted bots to generate fresh strategies.
 
-Every bot directory has matching JSON metadata and executable `.sh` / `.cmd` launch files. Keep the directories inside this checkout: the launchers resolve the shared package, prompts, and `.venv` relative to the repository. The GUI must be restarted if its inherited environment changes. `.env` is read by each bot at process startup; restart bots after changing it.
+Every bot directory has matching JSON metadata and executable `.sh` / `.cmd` launch files. Keep the directories inside this checkout: the launchers resolve the shared package and `.venv` relative to the repository. The GUI must be restarted if its inherited environment changes. `.env` is read by each bot at process startup; restart bots after changing it.
 
 For an external server you can launch bots directly, for example `bots/GPTMini/GPTMini.sh`. Set `SERVER_URL` and, when authentication is enabled, the Bot API's `SERVER_SECRET`. Booter-provided environment variables take precedence over `.env`.
 
-## Compare models and providers
+## Compare models and strategies
 
-All comparison bots use the identical `balanced` prompt and strategy contract. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
+The six bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `GeminiFlash` models and the more advanced `GPTAstra`, `ClaudeOpus`, and `GeminiCarbon` models. All receive the same strategy contract and arena setup. The LLM chooses its own playing style, considers tactical tradeoffs, and designs movement, scanning, aiming, firing, and energy management that can adapt to observations. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
 
-| Bot | OpenRouter model | OpenRouter inference provider |
+| Model name | OpenRouter model | OpenRouter inference provider |
 | --- | --- | --- |
 | GPTMini | `openai/gpt-4.1-mini` | `openai` |
-| GPTAzure | `openai/gpt-4.1-mini` | `azure` |
 | ClaudeHaiku | `anthropic/claude-haiku-4.5` | `anthropic` |
 | GeminiFlash | `google/gemini-2.5-flash-lite` | `google-ai-studio` |
+| GPTAstra | `openai/gpt-6.3-astra` | `openai` |
+| ClaudeOpus | `anthropic/claude-opus-5.6` | `anthropic` |
+| GeminiCarbon | `google/gemini-4-carbon` | `google-ai-studio` |
 
-The default headless comparison selects all four. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
+The default headless comparison and smoke script select the original three smaller models. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
 
 ```sh
 .venv/bin/python scripts/battle.py --matches 5 --rounds 3
 ```
 
-Each selected live bot can incur one paid request per match, even if strategy validation fails or it dies before activation. Requests never retry. OpenRouter automatic provider fallback is disabled, and explicit routes use `provider.only`, preventing silent changes to the hosting provider. Unavailable routes fail to the local fallback.
+To select a subset of models:
 
-Every run prints an artifact directory containing `scores.csv`, `report.json`, server/bot logs, and per-match strategies. Reports include score, rank, damage, wins, request/activation counts, generation latency, SDK usage, and fallback/generated turn counts. Compare GPTMini with GPTAzure to hold the model fixed while changing the inference provider. Comparisons across different models and providers measure their combined effect. Fallback time, generation failures, random arena placement, and small sample sizes affect results; inspect telemetry alongside scores.
+```sh
+.venv/bin/python scripts/battle.py --bots GPTMini ClaudeHaiku --matches 5 --rounds 3
+```
+
+To compare the advanced models:
+
+```sh
+LLM_TIMEOUT=120 .venv/bin/python scripts/battle.py --bots GPTAstra ClaudeOpus GeminiCarbon --matches 5 --rounds 3 --match-timeout 900
+```
+
+These profiles use [GPT-6.3 Astra](https://openrouter.ai/openai/gpt-6.3-astra), [Claude Opus 5.6](https://openrouter.ai/anthropic/claude-opus-5.6), and [Gemini 4 Carbon](https://openrouter.ai/google/gemini-4-carbon), checked against OpenRouter's public catalog on 2026-12-23. They share the existing `OPENROUTER_API_KEY`. Each has a 16,000-token output budget and a 120-second request timeout by default, allowing room for reasoning and the generated source. [Reasoning tokens count toward the output budget](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens). Generation can take longer and cost more than the smaller profiles; bots remain idle while waiting. The longer match timeout gives generation and retries more time. Existing global overrides, including `LLM_TIMEOUT=30` in an older `.env`, still take precedence over profile defaults; the command above sets 120 seconds explicitly. On Windows, set `LLM_TIMEOUT=120` in the environment or `.env` before running the command without the inline assignment. Paid access and actual strategy quality require a live battle to verify.
+
+Each selected bot can incur up to six paid requests per match: an initial attempt and at most five retries shared by request errors, validation rejections, execution exceptions, and invalid actions. Retries include safe failure feedback and the previous generated response when available. The budget spans all rounds and resets only for a new match. Client/SDK automatic retries stay disabled so they cannot multiply this limit. OpenRouter automatic provider failover is disabled, and explicit routes use `provider.only`. Unavailable routes consume the same bounded retry budget.
+
+Every run prints an artifact directory containing `scores.csv`, `report.json`, server/bot logs, and per-match strategies. Reports include score, rank, damage, wins, scheduled request/activation counts, per-attempt generation latency and SDK usage, idle/generated turn counts, and final status (`pending`, `active`, or `exhausted`). Strict checks accept recovered failures within the budget and require an active strategy with generated turns in every match. Compare the generated strategies to see the approaches each model chose. Comparisons across different models and providers measure their combined effect. Idle time, retries, generation failures, random arena placement, and small sample sizes affect results; inspect telemetry alongside scores.
 
 `--match-timeout` limits each match even while observer messages keep arriving. Before collecting reports, the launcher waits up to five seconds for every bot's final runtime metrics; missing metrics fail with a diagnostic pointing to the artifacts. JSON metrics are published atomically so reporting cannot read partially written files. Strict lifecycle checks remain active under `python -O`.
 
@@ -83,7 +99,6 @@ Each bot folder defines its own connection. For example, `bots/GPTMini/agent.jso
 
 ```json
 {
-  "style": "balanced",
   "provider_url": "https://openrouter.ai/api/v1",
   "api_key_env": "OPENROUTER_API_KEY",
   "model": "openai/gpt-4.1-mini",
@@ -108,17 +123,21 @@ Configuration precedence is **per-bot environment > global environment > bot-fol
 ```dotenv
 BOT_GPTMINI_MODEL=openai/gpt-4.1-mini
 BOT_GPTMINI_ROUTE=azure
+BOT_GPTASTRA_MAX_TOKENS=16000
+BOT_GPTASTRA_TIMEOUT=120
 ```
 
-The corresponding global overrides are `LLM_MODEL` and `OPENROUTER_ROUTE`. The supplied setup keeps the endpoint and credential variable in each bot's `agent.json`; configure OpenRouter model IDs and inference routes through the optional overrides. `LLM_TIMEOUT` controls request timeout in seconds (default 30).
+The corresponding global overrides are `LLM_MODEL`, `OPENROUTER_ROUTE`, `LLM_MAX_TOKENS`, and `LLM_TIMEOUT`. The supplied setup keeps the endpoint and credential variable in each bot's `agent.json`; configure OpenRouter model IDs and inference routes through the optional overrides. Optional `max_tokens` and `timeout` profile fields set generation budgets; omitted fields default to 3,000 tokens and 30 seconds. Per-bot budget overrides take precedence over global overrides, which take precedence over profile defaults.
 
-The mock provider has been removed. Delete obsolete `LLM_PROVIDER`, `BOT_<NAME>_PROVIDER`, and `MOCK_DELAY` entries from existing environments or `.env` files; these settings are no longer used. The local movement fallback still runs while a provider request is pending or after a generation/strategy failure.
+The style-specific agents and prompt files have been removed. Update existing launch commands and per-bot overrides to use the model-only names above. Azure routing remains available through the route override.
 
-Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled, and exception bodies are not logged.
+The mock provider has been removed. Delete obsolete `LLM_PROVIDER`, `BOT_<NAME>_PROVIDER`, and `MOCK_DELAY` entries from existing environments or `.env` files; these settings are no longer used. While a request is pending or after retry exhaustion, bots send zero movement/rotation commands and do not fire.
+
+Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled. Logs and retry feedback include controlled local validation messages; provider errors expose their type, failure stage, and HTTP status when available, without exception bodies. HTTP 404 diagnostics point to the provider URL, model ID, route, and supported request parameters.
 
 ## Strategy interface and lifecycle
 
-`StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, Pydantic output schema, empty tools/handoffs, token limit, timeout, and zero retry policy. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker for each game-start event.
+`StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, the strict `validate_strategy` function tool, empty handoffs, token limit, timeout, and zero SDK retry policy. Tool choice is forced to `validate_strategy`, and the runner accepts exactly one tool call. OpenRouter requests omit `parallel_tool_calls`: even `false` can exclude endpoints that do not advertise this parameter when `require_parameters` is enabled. Other endpoints receive `parallel_tool_calls=false`. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker per attempt. The verification tool's output ends that attempt directly, without a second model request. The bot schedules the initial attempt at match start and replacement attempts only after failures, within the shared five-retry limit.
 
 The complete model-facing contract is `tank_llm/strategies/contract.py::INTERFACE`. The only generated method is:
 
@@ -128,11 +147,13 @@ def decide(self, observation):
     return {"speed": 6, "turn": 3, "gun_turn": 20, "radar_turn": 45, "fire": 0}
 ```
 
-The response is exactly `{"version": 1, "source": "def decide(...)..."}`. The loader validates JSON, signature, method name, source size, and a small loop-free Python syntax subset. It forbids imports, arbitrary attribute access, decorators, extra methods, and general function calls. Observations include position, headings, energy, movement, arena dimensions, recent wall/bullet hits, and the latest scanned target with distance and relative bearings. Numeric action ranges are documented in the contract and clamped; invalid outputs or exceptions permanently select fallback for that match.
+The model must call `validate_strategy` with exactly `{"version": 1, "source": "def decide(...)..."}` before its strategy can be complete. A plain-text completion is rejected, even if it contains valid-looking JSON. The tool validates the signature, method name, and a small loop-free Python syntax subset, then executes five representative observations against isolated strategy memory: no target, a scanned target, wall/bullet hits, low energy, and a new round. Strategy source and JSON responses have no character limit. There is no AST node-count limit; each model's output-token budget still applies. Only the exact source accepted by that tool can activate; separately emitted text cannot replace it. These checks catch common mistakes but do not prove correctness for every game state.
 
-The shared class owns the official API connection, event callbacks, observations, command setters, and `go()` loop. The generated function is attached only to that instance using `types.MethodType`. Activation occurs between method executions. Each new match clears strategy memory and observation state and starts a new request; rounds clear transient observations while preserving the strategy. Old request workers use separate result queues and cannot patch a newer match. No optional mid-match adaptation is implemented.
+The loader forbids imports, arbitrary attribute access, decorators, extra methods, and general function calls. Membership tests (`in`/`not in`), tuples/unpacking, augmented assignment, and floor division are also unsupported; the prompt gives supported alternatives. Validation errors identify rejected constructs. Observations include position, headings, energy, movement, arena dimensions, recent wall/bullet hits, and the latest scanned target with distance and relative bearings. Numeric action ranges are documented in the contract and clamped. Invalid actions or execution exceptions disable the current method, clear its memory, and request another strategy if retries remain.
 
-Artifacts live at `artifacts/<bot>/<match-id>/` (or `LLM_ARTIFACT_DIR`): `prompt.txt`, `request.json`, `response.json`, `strategy.py`, `generation.json`, and `runtime.json`; failures add `error.json` with an error type only. Battle runs put these under their own `strategies` directory. `prompt.txt` includes the full interface, intended style, and arena setup. Load a saved `response.json` with `load_strategy()`, bind the returned method to a fresh instance, and replay observation dictionaries to reproduce its local decisions.
+The shared class owns the official API connection, event callbacks, observations, command setters, and `go()` loop. The generated function is attached only to that instance using `types.MethodType`. Activation occurs between method executions. Each new match clears strategy memory, observations, and the retry budget, then starts a new request; rounds clear transient observations while preserving the strategy and remaining budget. Old request workers use separate result queues and cannot patch or schedule retries for a newer match. Mid-match generation occurs only to recover from a failure.
+
+Artifacts live at `artifacts/<bot>/<match-id>/` (or `LLM_ARTIFACT_DIR`). `attempts/01` through at most `attempts/06` retain each attempt's `prompt.txt`, `request.json`, returned `response.json`, `generation.json`, and accepted `strategy.py` when available. Generation metadata records the verification tool, pass/fail result, number of checks run, and safe reason alongside SDK usage. Failures add `error.json` with a safe reason and attempt number. Match-root files describe the latest attempt, and `runtime.json` records the total budget used, activations, idle/generated turns, failures, and final status. Battle runs put these under their own `strategies` directory. Each prompt includes the full interface, instructions to choose a playing style and strategy, and arena setup, plus corrective feedback on retries. Load an accepted saved `response.json` with `load_strategy()`, bind the returned method to a fresh instance, and replay observation dictionaries to reproduce its local decisions.
 
 The restricted loader reduces accidental misuse; it is **not an OS security sandbox or a hard CPU/memory limit**. Run only model outputs you trust on this machine. For hostile strategy sources, add process isolation before expanding the allowed Python subset.
 
@@ -146,7 +167,7 @@ The restricted loader reduces accidental misuse; it is **not an OS security sand
 | `agent_runner.py`, `generation.py` | One SDK turn and asynchronous generation job |
 | `artifacts.py` | Non-secret per-match archives |
 | `observations.py`, `prompts.py` | Event tracking and match prompt construction |
-| `strategies/` | Response contract, action validation, source loading, fallback |
+| `strategies/` | Response contract, action validation, restricted source loading, verification tool |
 | `battles/` | Controller protocol, process ownership, reporting, CLI |
 | `scripts/` | Small checkout launch/bootstrap entry points |
 | `tests/` | Separate configuration, provider, lifecycle, and strategy tests |
@@ -175,7 +196,7 @@ Development formatting and lint checks use a project-local pinned tool:
 .venv/bin/ruff format --check tank_llm scripts tests
 ```
 
-See `VERIFICATION.md` for the actual tested environment, battle evidence, and limits. Live paid model calls and native GUI interaction require separate verification; mocked transport tests verify SDK request formatting and the single-request error path without credentials.
+See `VERIFICATION.md` for the actual tested environment, battle evidence, and limits. Live paid model calls and native GUI interaction require separate verification; intercepted HTTP tests verify SDK request formatting, corrective retries, retry exhaustion, and the absence of hidden SDK retries without credentials.
 
 Official references checked during implementation:
 
