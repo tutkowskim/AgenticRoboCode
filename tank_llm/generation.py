@@ -1,5 +1,7 @@
 """Background generation job; workers never mutate live bot state."""
 
+import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from .telemetry import generation_trace, record_usage
 
 MAX_RETRIES = 5
 MAX_ATTEMPTS = 1 + MAX_RETRIES
+LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,15 @@ def generate_strategy(
             stage = "source archival"
             attempt_archive.save_source(generation.content)
             archive.save_source(generation.content)
+            LOG.info(
+                "%s match %s attempt %s model %s: validated strategy source (%s)\n%s",
+                agent_arguments.get("name", "unknown"),
+                archive.directory.name,
+                attempt,
+                request_metadata.get("model", "unknown"),
+                attempt_archive.directory / "strategy.py",
+                json.loads(generation.content)["source"],
+            )
             outcome["status"] = "success"
             result_queue.put(GenerationResult(method=method, response=response))
         except Exception as error:

@@ -81,7 +81,7 @@ class TelemetryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "SENTRY_TRACES_SAMPLE_RATE"):
                     telemetry.initialize("test")
 
-    def test_generation_envelopes_are_correlated_and_exclude_payloads(self):
+    def test_generation_logs_source_with_context_and_excludes_private_payloads(self):
         self.enable()
         content = json.dumps({"version": 1, "source": SOURCE})
         result = Queue()
@@ -93,7 +93,7 @@ class TelemetryTests(unittest.TestCase):
                 generate_strategy(
                     None,
                     "private prompt",
-                    {"api_key": "private key"},
+                    {"name": "GPTMini", "api_key": "private key"},
                     MatchArtifacts(Path(directory)),
                     {
                         "attempt": 1,
@@ -102,6 +102,9 @@ class TelemetryTests(unittest.TestCase):
                     },
                     result,
                 )
+            self.assertEqual(
+                (Path(directory) / "attempts/01/strategy.py").read_text(), SOURCE
+            )
         self.assertIsNotNone(result.get_nowait().method)
         (transaction,) = self.items("transaction")
         self.assertEqual(transaction["contexts"]["trace"]["status"], "ok")
@@ -114,8 +117,24 @@ class TelemetryTests(unittest.TestCase):
             log for log in self.items("log") if "generation success" in log["body"]
         )
         self.assertEqual(log["trace_id"], trace_id)
+        source_logs = [
+            log
+            for log in self.items("log")
+            if "validated strategy source" in log["body"]
+        ]
+        self.assertEqual(len(source_logs), 1)
+        source_log = source_logs[0]
+        self.assertEqual(source_log["trace_id"], trace_id)
+        self.assertIn(SOURCE, source_log["body"])
+        self.assertIn(
+            f"GPTMini match {Path(directory).name} attempt 1 model test/model",
+            source_log["body"],
+        )
+        self.assertIn(
+            str(Path(directory) / "attempts/01/strategy.py"), source_log["body"]
+        )
         payloads = json.dumps([transaction, metrics, self.items("log")])
-        for secret in ("private prompt", "private key", "private URL", SOURCE):
+        for secret in ("private prompt", "private key", "private URL"):
             self.assertNotIn(secret, payloads)
 
     def test_failure_is_measured_without_exception_body(self):
