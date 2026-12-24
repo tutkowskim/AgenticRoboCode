@@ -30,6 +30,8 @@ def verify_strategy(version: int, source: str) -> dict:
             "hit_wall": False,
             "hit_by_bullet": False,
             "target": None,
+            "revision_pending": False,
+            "revision_cooldown": 0,
         }
         target = {
             "id": 2,
@@ -61,7 +63,13 @@ def verify_strategy(version: int, source: str) -> dict:
                     "distance": 350,
                 },
             },
-            {"turn": 21, "energy": 5, "target": {**target, "energy": 0}},
+            {
+                "turn": 21,
+                "energy": 5,
+                "target": {**target, "energy": 0},
+                "revision_pending": True,
+                "revision_cooldown": 30,
+            },
             {"round": 2},
         ]
         for scenario in scenarios:

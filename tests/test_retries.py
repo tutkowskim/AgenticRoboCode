@@ -19,6 +19,22 @@ def payload(source=SOURCE):
 
 
 class RetryTests(BotTestCase):
+    def test_fresh_round_requests_strategy_even_after_failure_retry_exhaustion(self):
+        responses = SequenceResponses(["not JSON"] * 6 + [payload()])
+        bot = self.bot(responses)
+        bot.on_game_started(EVENT)
+        bot.on_round_started(None)
+        with self.assertLogs("tank_llm.base", level="WARNING"):
+            for _ in range(6):
+                self.finish_attempt(bot)
+        self.assertEqual(bot.stats["status"], "exhausted")
+        bot.on_round_started(None)
+        self.assertIsNone(bot.decide)
+        self.assertEqual(self.finish_attempt(bot)[1]["speed"], 8)
+        self.assertEqual(bot.stats["round_requests"], 2)
+        self.assertEqual(bot.stats["generation_attempts"], 7)
+        self.assertEqual(bot.stats["generation_retries"], 5)
+
     def test_provider_404_has_safe_diagnostics_and_bounded_retries(self):
         requests = []
 
@@ -31,6 +47,7 @@ class RetryTests(BotTestCase):
 
         bot = self.bot(fail)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         with self.assertLogs("tank_llm.base", level="WARNING") as logs:
             for _ in range(6):
                 result, command = self.finish_attempt(bot)
@@ -52,6 +69,7 @@ class RetryTests(BotTestCase):
         responses = SequenceResponses([invalid, payload()])
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         with self.assertLogs("tank_llm.base", level="WARNING"):
             result, command = self.finish_attempt(bot)
         self.assertIn("NotIn", result.error)
@@ -90,6 +108,7 @@ class RetryTests(BotTestCase):
                 responses = SequenceResponses([failure] * 6)
                 bot = self.bot(responses)
                 bot.on_game_started(EVENT)
+                bot.on_round_started(None)
                 with self.assertLogs("tank_llm.base", level="WARNING"):
                     for _ in range(6):
                         _, command = self.finish_attempt(bot)
@@ -99,7 +118,6 @@ class RetryTests(BotTestCase):
                 self.assertEqual(bot.stats["status"], "exhausted")
                 self.assertIsNone(bot.decide)
                 for _ in range(20):
-                    bot.on_round_started(None)
                     self.assertTrue(
                         all(value == 0 for value in bot.choose(OBS).values())
                     )
@@ -116,6 +134,7 @@ class RetryTests(BotTestCase):
         responses = SequenceResponses([invalid, payload()])
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         with self.assertLogs("tank_llm.base", level="WARNING"):
             _, command = self.finish_attempt(bot, {**OBS, "turn": 999})
         self.assertTrue(all(value == 0 for value in command.values()))
@@ -136,12 +155,14 @@ class RetryTests(BotTestCase):
         responses = SequenceResponses(["not JSON"] * 6 + [payload()])
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         with self.assertLogs("tank_llm.base", level="WARNING"):
             for _ in range(6):
                 self.finish_attempt(bot)
         first = bot.match_id
         bot.on_game_ended(None)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         self.assertNotEqual(bot.match_id, first)
         self.assertEqual(bot.stats["generation_attempts"], 1)
         _, command = self.finish_attempt(bot)
@@ -152,6 +173,7 @@ class RetryTests(BotTestCase):
         responses = ControlledResponses("not JSON")
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         responses.calls.get(timeout=2)
         old = bot.pending
         bot.on_game_ended(None)
@@ -182,6 +204,7 @@ class RetryTests(BotTestCase):
         )
         bot = self.bot(responses)
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         with self.assertLogs("tank_llm.base", level="WARNING"):
             for _ in range(5):
                 self.finish_attempt(bot, {**OBS, "turn": 999})

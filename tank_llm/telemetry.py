@@ -107,6 +107,9 @@ def record_match(name: str, stats: dict) -> None:
         "generated_turns",
         "failures",
         "generation_attempts",
+        "generation_retries",
+        "revision_requests",
+        "round_requests",
         "activations",
     ):
         sentry_sdk.metrics.count("bot." + key, stats.get(key, 0), attributes=attributes)

@@ -17,7 +17,6 @@ from .strategies import StrategyValidationError, load_strategy
 from .telemetry import generation_trace, record_usage
 
 MAX_RETRIES = 5
-MAX_ATTEMPTS = 1 + MAX_RETRIES
 LOG = logging.getLogger(__name__)
 
 
@@ -48,7 +47,13 @@ def generate_strategy(
     archive: MatchArtifacts,
     request_metadata: dict,
     result_queue: Queue,
+    publish_latest: Callable | None = None,
 ) -> None:
+    if publish_latest is None:
+
+        def publish_latest(operation, *args):
+            operation(*args)
+
     with generation_trace(request_metadata) as outcome:
         started = time.monotonic()
         attempt = request_metadata["attempt"]
@@ -62,8 +67,8 @@ def generate_strategy(
             return round((time.monotonic() - started) * 1000, 2)
 
         try:
-            archive.clear_generation()
-            archive.save_request(prompt, request_metadata)
+            publish_latest(archive.clear_generation)
+            publish_latest(archive.save_request, prompt, request_metadata)
             attempt_archive.save_request(prompt, request_metadata)
             stage = "provider request"
             with sentry_sdk.start_span(op="ai.request", name="strategy.request"):
@@ -75,7 +80,7 @@ def generate_strategy(
             response = generation.content
             stage = "response archival"
             attempt_archive.save_generation(generation, latency_ms())
-            archive.save_generation(generation, latency_ms())
+            publish_latest(archive.save_generation, generation, latency_ms())
             stage = "strategy validation"
             if generation.validation_error is not None:
                 raise StrategyValidationError(generation.validation_error)
@@ -85,7 +90,7 @@ def generate_strategy(
                 method = load_strategy(generation.content)
             stage = "source archival"
             attempt_archive.save_source(generation.content)
-            archive.save_source(generation.content)
+            publish_latest(archive.save_source, generation.content)
             LOG.info(
                 "%s match %s attempt %s model %s: validated strategy source (%s)\n%s",
                 agent_arguments.get("name", "unknown"),
@@ -112,15 +117,16 @@ def generate_strategy(
                     reason += "; check provider URL, model ID, route, and supported request parameters"
             for target in (attempt_archive, archive):
                 try:
-                    target.write_json(
-                        "error.json",
-                        {
-                            "error_type": type(error).__name__,
-                            "reason": reason,
-                            "attempt": attempt,
-                            "latency_ms": latency_ms(),
-                        },
-                    )
+                    details = {
+                        "error_type": type(error).__name__,
+                        "reason": reason,
+                        "attempt": attempt,
+                        "latency_ms": latency_ms(),
+                    }
+                    if target is archive:
+                        publish_latest(target.write_json, "error.json", details)
+                    else:
+                        target.write_json("error.json", details)
                 except OSError:
                     pass
             result_queue.put(GenerationResult(error=reason, response=response))

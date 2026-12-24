@@ -54,6 +54,7 @@ class ProviderTests(BotTestCase):
         self.assertEqual(bot.strategy_state, {})  # tool checks run on isolated memory
         json.dumps(generated.metadata)  # all archived metrics must be JSON serializable
         bot.on_game_started(EVENT)
+        bot.on_round_started(None)
         result = bot.pending.get(timeout=3)
         self.assertIsNone(result.error)
         self.assertIsNotNone(result.method)

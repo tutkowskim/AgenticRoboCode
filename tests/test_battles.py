@@ -118,6 +118,26 @@ class ReportTests(unittest.TestCase):
     def collect(self):
         return collect_report(self.output, ["Example"], 1, True, [], self.processes)
 
+    def test_report_counts_fresh_round_requests_and_accepts_superseded_workers(self):
+        self.runtime.update(
+            round_requests=3,
+            generation_attempts=3,
+            generation_retries=0,
+            active_attempt=3,
+            superseded_attempts=[1, 2],
+        )
+        # Round 2 ended before its worker even published the request archive.
+        self.archive.write_json("runtime.json", self.runtime)
+        MatchArtifacts(self.archive.directory / "attempts/03").write_json(
+            "generation.json", self.generation
+        )
+        report = self.collect()
+        self.assertEqual(report["request_counts"]["Example"]["requests"], 3)
+        self.runtime["superseded_attempts"] = []
+        self.archive.write_json("runtime.json", self.runtime)
+        with self.assertRaises(RuntimeError):
+            self.collect()
+
     def test_report_waits_for_bot_runtime_metrics(self):
         def finish_match(_delay):
             self.archive.write_json("runtime.json", self.runtime)
@@ -176,6 +196,64 @@ class ReportTests(unittest.TestCase):
                 )
                 with self.assertRaises(RuntimeError):
                     self.collect()
+
+    def test_report_accepts_unlimited_revisions_and_three_digit_attempts(self):
+        for number in range(2, 102):
+            MatchArtifacts(
+                self.archive.directory / "attempts" / f"{number:02d}"
+            ).write_json("generation.json", self.generation)
+        self.runtime.update(
+            generation_attempts=101,
+            generation_retries=0,
+            revision_requests=100,
+            activations=101,
+            active_attempt=101,
+        )
+        self.archive.write_json("runtime.json", self.runtime)
+        report = self.collect()
+        self.assertEqual(
+            report["request_counts"]["Example"], {"requests": 101, "activations": 101}
+        )
+        attempts = report["telemetry"]["Example"][0]["attempts"]
+        self.assertEqual([item["attempt"] for item in attempts], list(range(1, 102)))
+
+    def test_report_uses_active_strategy_when_latest_revision_fails_or_is_pending(self):
+        revision = MatchArtifacts(self.archive.directory / "attempts/02")
+        revision.write_json("request.json", {"kind": "revision"})
+        self.runtime.update(
+            generation_attempts=2,
+            generation_retries=0,
+            revision_requests=1,
+            active_attempt=1,
+        )
+        for pending in (True, False):
+            with self.subTest(pending=pending):
+                self.runtime["generation_pending"] = pending
+                if not pending:
+                    error = {"reason": "Failed revision"}
+                    revision.write_json("error.json", error)
+                    self.archive.write_json("error.json", error)
+                self.archive.clear_generation()
+                self.archive.write_json("runtime.json", self.runtime)
+                report = self.collect()
+                self.assertEqual(report["request_counts"]["Example"]["requests"], 2)
+
+    def test_pending_revision_can_outlive_runtime_publication_before_archival(self):
+        self.runtime.update(
+            generation_attempts=2,
+            generation_retries=0,
+            revision_requests=1,
+            active_attempt=1,
+            generation_pending=True,
+        )
+        self.archive.clear_generation()
+        self.archive.write_json("runtime.json", self.runtime)
+        report = self.collect()
+        self.assertEqual(report["request_counts"]["Example"]["requests"], 2)
+        self.runtime["generation_pending"] = False
+        self.archive.write_json("runtime.json", self.runtime)
+        with self.assertRaises(RuntimeError):
+            self.collect()
 
     def test_exited_process_is_rejected(self):
         server = Mock()

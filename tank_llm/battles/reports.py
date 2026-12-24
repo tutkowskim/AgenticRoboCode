@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from ..generation import MAX_ATTEMPTS
+from ..generation import MAX_RETRIES
 
 
 def read_metrics(folder: Path) -> dict:
@@ -27,7 +27,14 @@ def telemetry(output: Path, name: str) -> list[dict]:
         item = {"match_id": folder.name, **read_metrics(folder)}
         item["attempts"] = [
             {"attempt": int(path.name), **read_metrics(path)}
-            for path in sorted((folder / "attempts").glob("[0-9][0-9]"))
+            for path in sorted(
+                (
+                    path
+                    for path in (folder / "attempts").glob("*")
+                    if path.is_dir() and path.name.isdecimal()
+                ),
+                key=lambda path: int(path.name),
+            )
         ]
         item["match"] = item.get("request", {}).get("match_number")
         matches.append(item)
@@ -38,20 +45,49 @@ def successful_match(item: dict) -> bool:
     runtime = item.get("runtime", {})
     attempts = item.get("attempts", [])
     count = runtime.get("generation_attempts", 0)
+    revisions = runtime.get("revision_requests", 0)
+    rounds = runtime.get("round_requests", 1)
+    retries = runtime.get("generation_retries", count - rounds - revisions)
+    active_attempt = runtime.get("active_attempt", count)
+    archived_attempts = [attempt["attempt"] for attempt in attempts]
+    expected_attempts = list(range(1, count + 1))
+    superseded = set(runtime.get("superseded_attempts", []))
+    unfinished = superseded | ({count} if runtime.get("generation_pending") else set())
+    expected_attempts = [
+        number
+        for number in expected_attempts
+        if number not in unfinished or number in archived_attempts
+    ]
+    active_generation = (
+        next(
+            (
+                attempt.get("generation", {})
+                for attempt in attempts
+                if attempt["attempt"] == active_attempt
+            ),
+            {},
+        )
+        if "active_attempt" in runtime
+        else item.get("generation", {})
+    )
     return (
-        1 <= count <= MAX_ATTEMPTS
+        count >= 1
+        and revisions >= 0
+        and 0 <= retries <= MAX_RETRIES
+        and rounds >= 1
+        and count == rounds + revisions + retries
+        and 1 <= active_attempt <= count
         and runtime.get("status") == "active"
         and 1 <= runtime.get("activations", 0) <= count
         and runtime.get("generated_turns", 0) > 0
-        and item.get("generation", {}).get("sdk_requests") == 1
-        and item.get("generation", {}).get("verification", {}).get("passed") is True
-        and item.get("generation", {}).get("verification", {}).get("tool")
-        == "validate_strategy"
-        and len(attempts) == count
-        and [attempt["attempt"] for attempt in attempts] == list(range(1, count + 1))
+        and active_generation.get("sdk_requests") == 1
+        and active_generation.get("verification", {}).get("passed") is True
+        and active_generation.get("verification", {}).get("tool") == "validate_strategy"
+        and archived_attempts == expected_attempts
         and all(
             attempt.get("generation", {}).get("sdk_requests") == 1
             or ("generation" not in attempt and "error" in attempt)
+            or (attempt["attempt"] in unfinished and "generation" not in attempt)
             for attempt in attempts
         )
     )
