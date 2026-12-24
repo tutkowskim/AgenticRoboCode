@@ -25,6 +25,7 @@ class ConfigurationTests(unittest.TestCase):
                     "ClaudeHaiku",
                     "GeminiFlash",
                     "GPTAstra",
+                    "GPTSol",
                     "ClaudeOpus",
                     "GeminiCarbon",
                 },
@@ -51,6 +52,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_advanced_models_have_larger_generation_budgets(self):
         expected = {
             "GPTAstra": ("openai/gpt-6.3-astra", "openai"),
+            "GPTSol": ("openai/gpt-6.2-sol", "openai"),
             "ClaudeOpus": ("anthropic/claude-opus-5.6", "anthropic"),
             "GeminiCarbon": ("google/gemini-4-carbon", "google-ai-studio"),
         }

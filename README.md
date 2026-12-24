@@ -58,7 +58,7 @@ For an external server you can launch bots directly, for example `bots/GPTMini/G
 
 ## Compare models and strategies
 
-The six bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `GeminiFlash` models and the more advanced `GPTAstra`, `ClaudeOpus`, and `GeminiCarbon` models. All receive the same strategy contract and arena setup. The LLM chooses its own playing style, considers tactical tradeoffs, and designs movement, scanning, aiming, firing, and energy management that can adapt to observations. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
+The seven bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `GeminiFlash` models and the more advanced `GPTAstra`, `GPTSol`, `ClaudeOpus`, and `GeminiCarbon` models. All receive the same strategy contract and arena setup. The LLM chooses its own playing style, considers tactical tradeoffs, and designs movement, scanning, aiming, firing, and energy management that can adapt to observations. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
 
 | Model name | OpenRouter model | OpenRouter inference provider |
 | --- | --- | --- |
@@ -66,6 +66,7 @@ The six bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `Gemini
 | ClaudeHaiku | `anthropic/claude-haiku-4.5` | `anthropic` |
 | GeminiFlash | `google/gemini-2.5-flash-lite` | `google-ai-studio` |
 | GPTAstra | `openai/gpt-6.3-astra` | `openai` |
+| GPTSol | `openai/gpt-6.2-sol` | `openai` |
 | ClaudeOpus | `anthropic/claude-opus-5.6` | `anthropic` |
 | GeminiCarbon | `google/gemini-4-carbon` | `google-ai-studio` |
 
@@ -84,10 +85,12 @@ To select a subset of models:
 To compare the advanced models:
 
 ```sh
-LLM_TIMEOUT=120 .venv/bin/python scripts/battle.py --bots GPTAstra ClaudeOpus GeminiCarbon --matches 5 --rounds 3 --match-timeout 900
+LLM_TIMEOUT=120 .venv/bin/python scripts/battle.py --bots GPTAstra GPTSol ClaudeOpus GeminiCarbon --matches 5 --rounds 3 --match-timeout 900
 ```
 
 These profiles use [GPT-6.3 Astra](https://openrouter.ai/openai/gpt-6.3-astra), [Claude Opus 5.6](https://openrouter.ai/anthropic/claude-opus-5.6), and [Gemini 4 Carbon](https://openrouter.ai/google/gemini-4-carbon), checked against OpenRouter's public catalog on 2026-12-23. They share the existing `OPENROUTER_API_KEY`. Each has a 16,000-token output budget and a 120-second request timeout by default, allowing room for reasoning and the generated source. [Reasoning tokens count toward the output budget](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens). Generation can take longer and cost more than the smaller profiles; bots remain idle while waiting. The longer match timeout gives generation and retries more time. Existing global overrides, including `LLM_TIMEOUT=30` in an older `.env`, still take precedence over profile defaults; the command above sets 120 seconds explicitly. On Windows, set `LLM_TIMEOUT=120` in the environment or `.env` before running the command without the inline assignment. Paid access and actual strategy quality require a live battle to verify.
+
+`GPTSol` uses [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol), checked on 2026-12-24, with the same OpenAI route, credential, 16,000-token budget, and 120-second timeout as `GPTAstra`. Launch it directly with `bots/GPTSol/GPTSol.sh` or select it with `--bots GPTSol GPTAstra`.
 
 Each selected bot can incur up to six paid requests per match: an initial attempt and at most five retries shared by request errors, validation rejections, execution exceptions, and invalid actions. Retries include safe failure feedback and the previous generated response when available. The budget spans all rounds and resets only for a new match. Client/SDK automatic retries stay disabled so they cannot multiply this limit. OpenRouter automatic provider failover is disabled, and explicit routes use `provider.only`. Unavailable routes consume the same bounded retry budget.
 
