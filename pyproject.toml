@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "tank-llm"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["robocode-tank-royale==1.7.0", "openai-agents==0.29.0"]
+dependencies = ["robocode-tank-royale==1.7.0", "openai-agents==0.29.0", "sentry-sdk==2.48.0"]
 
 [tool.setuptools.packages.find]
 include = ["tank_llm*"]

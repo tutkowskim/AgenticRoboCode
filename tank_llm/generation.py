@@ -5,12 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from queue import Queue
 
+import sentry_sdk
 from openai import APIStatusError
 
 from .agent_runner import run_agent
 from .artifacts import MatchArtifacts
 from .providers import ModelSource
 from .strategies import StrategyValidationError, load_strategy
+from .telemetry import generation_trace, record_usage
 
 MAX_RETRIES = 5
 MAX_ATTEMPTS = 1 + MAX_RETRIES
@@ -44,55 +46,69 @@ def generate_strategy(
     request_metadata: dict,
     result_queue: Queue,
 ) -> None:
-    started = time.monotonic()
-    attempt = request_metadata["attempt"]
-    attempt_archive = MatchArtifacts(archive.directory / "attempts" / f"{attempt:02d}")
-    response = None
-    stage = "request archival"
-
-    def latency_ms() -> float:
-        return round((time.monotonic() - started) * 1000, 2)
-
-    try:
-        archive.clear_generation()
-        archive.save_request(prompt, request_metadata)
-        attempt_archive.save_request(prompt, request_metadata)
-        stage = "provider request"
-        generation = run_agent(provider, prompt, agent_arguments)
-        response = generation.content
-        stage = "response archival"
-        attempt_archive.save_generation(generation, latency_ms())
-        archive.save_generation(generation, latency_ms())
-        stage = "strategy validation"
-        if generation.validation_error is not None:
-            raise StrategyValidationError(generation.validation_error)
-        method = load_strategy(generation.content)
-        stage = "source archival"
-        attempt_archive.save_source(generation.content)
-        archive.save_source(generation.content)
-        result_queue.put(GenerationResult(method=method, response=response))
-    except Exception as error:
-        # Only our controlled validator messages may include exception details.
-        reason = (
-            str(error)
-            if isinstance(error, StrategyValidationError)
-            else f"{type(error).__name__} during {stage}"
+    with generation_trace(request_metadata) as outcome:
+        started = time.monotonic()
+        attempt = request_metadata["attempt"]
+        attempt_archive = MatchArtifacts(
+            archive.directory / "attempts" / f"{attempt:02d}"
         )
-        if isinstance(error, APIStatusError) and stage == "provider request":
-            reason = f"{type(error).__name__} (HTTP {error.status_code}) during {stage}"
-            if error.status_code == 404:
-                reason += "; check provider URL, model ID, route, and supported request parameters"
-        for target in (attempt_archive, archive):
-            try:
-                target.write_json(
-                    "error.json",
-                    {
-                        "error_type": type(error).__name__,
-                        "reason": reason,
-                        "attempt": attempt,
-                        "latency_ms": latency_ms(),
-                    },
+        response = None
+        stage = "request archival"
+
+        def latency_ms() -> float:
+            return round((time.monotonic() - started) * 1000, 2)
+
+        try:
+            archive.clear_generation()
+            archive.save_request(prompt, request_metadata)
+            attempt_archive.save_request(prompt, request_metadata)
+            stage = "provider request"
+            with sentry_sdk.start_span(op="ai.request", name="strategy.request"):
+                generation = run_agent(provider, prompt, agent_arguments)
+                record_usage(
+                    generation.metadata.get("usage", {}),
+                    request_metadata.get("model", "unknown"),
                 )
-            except OSError:
-                pass
-        result_queue.put(GenerationResult(error=reason, response=response))
+            response = generation.content
+            stage = "response archival"
+            attempt_archive.save_generation(generation, latency_ms())
+            archive.save_generation(generation, latency_ms())
+            stage = "strategy validation"
+            if generation.validation_error is not None:
+                raise StrategyValidationError(generation.validation_error)
+            with sentry_sdk.start_span(
+                op="strategy.validate", name="strategy.validate"
+            ):
+                method = load_strategy(generation.content)
+            stage = "source archival"
+            attempt_archive.save_source(generation.content)
+            archive.save_source(generation.content)
+            outcome["status"] = "success"
+            result_queue.put(GenerationResult(method=method, response=response))
+        except Exception as error:
+            # Only our controlled validator messages may include exception details.
+            reason = (
+                str(error)
+                if isinstance(error, StrategyValidationError)
+                else f"{type(error).__name__} during {stage}"
+            )
+            if isinstance(error, APIStatusError) and stage == "provider request":
+                reason = (
+                    f"{type(error).__name__} (HTTP {error.status_code}) during {stage}"
+                )
+                if error.status_code == 404:
+                    reason += "; check provider URL, model ID, route, and supported request parameters"
+            for target in (attempt_archive, archive):
+                try:
+                    target.write_json(
+                        "error.json",
+                        {
+                            "error_type": type(error).__name__,
+                            "reason": reason,
+                            "attempt": attempt,
+                            "latency_ms": latency_ms(),
+                        },
+                    )
+                except OSError:
+                    pass
+            result_queue.put(GenerationResult(error=reason, response=response))

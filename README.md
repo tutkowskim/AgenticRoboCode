@@ -135,6 +135,25 @@ The mock provider has been removed. Delete obsolete `LLM_PROVIDER`, `BOT_<NAME>_
 
 Credentials are read only from environment variables or the ignored literal `KEY=value` `.env` file. Environment variables override `.env`. API keys are excluded from configuration/provider representations and archived metadata. SDK tracing is disabled. Logs and retry feedback include controlled local validation messages; provider errors expose their type, failure stage, and HTTP status when available, without exception bodies. HTTP 404 diagnostics point to the provider URL, model ID, route, and supported request parameters.
 
+## Sentry metrics, traces, and logs
+
+Sentry is optional. Add your project DSN to the ignored `.env` file, then restart the bots and battle commands:
+
+```dotenv
+SENTRY_DSN=https://your-public-key@your-sentry-host/your-project-id
+SENTRY_ENVIRONMENT=development
+SENTRY_RELEASE=tank-llm@0.1.0
+SENTRY_TRACES_SAMPLE_RATE=1.0
+```
+
+The DSN defines the ingestion endpoint for all three signals, including self-hosted Sentry. A missing or blank `SENTRY_DSN` leaves telemetry disabled. Environment variables override `.env`. Trace sampling accepts a number from 0 to 1; it does not sample logs or metrics. The pinned Python SDK uses Sentry's [metrics API](https://docs.sentry.io/platforms/python/metrics/).
+
+Each background strategy attempt creates a `strategy.generate` transaction with provider-request and local-validation spans. Attempts record outcome, duration in seconds, and input/output/total token usage when available. Match completion records idle/generated turns, failures, attempt and activation counts by bot and final status. Headless battle commands also create a `battle.run` transaction and count completed battles. Worker attempts are independent transactions; they are not distributed traces across battle and bot processes. No per-turn telemetry is emitted.
+
+Application lifecycle logs at INFO and above are sent to Sentry, with generation-completion logs linked to their attempt trace. Automatic SDK/provider integrations, breadcrumbs, exception-event capture, and outgoing trace-header propagation are disabled. Prompts, responses, generated source, provider URLs, and credentials are excluded from the instrumentation. OpenAI Agents SDK tracing remains disabled. Normal process exit flushes buffered telemetry for up to two seconds; forced termination can lose buffered data.
+
+Install updated dependencies with `.venv/bin/python -m pip install -r requirements.lock.txt`. Offline tests capture real Sentry envelopes in memory and verify correlation, filtering, configuration, and successful/failed attempts. Delivery to your Sentry instance requires your DSN and a running bot or battle.
+
 ## Strategy interface and lifecycle
 
 `StrategyBot.agent_arguments()` supplies the SDK `Agent` name, required instructions, the strict `validate_strategy` function tool, empty handoffs, token limit, timeout, and zero SDK retry policy. Tool choice is forced to `validate_strategy`, and the runner accepts exactly one tool call. OpenRouter requests omit `parallel_tool_calls`: even `false` can exclude endpoints that do not advertise this parameter when `require_parameters` is enabled. Other endpoints receive `parallel_tool_calls=false`. Each bot's provider supplies its model adapter. `Runner.run(..., max_turns=1)` runs once in a background worker per attempt. The verification tool's output ends that attempt directly, without a second model request. The bot schedules the initial attempt at match start and replacement attempts only after failures, within the shared five-retry limit.

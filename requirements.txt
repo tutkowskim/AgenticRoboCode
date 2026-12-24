@@ -2,3 +2,4 @@ robocode-tank-royale==1.7.0
 pycountry==26.2.16
 websockets==17.4
 openai-agents==0.29.0
+sentry-sdk==2.48.0

@@ -6,6 +6,7 @@ import logging
 from .base import StrategyBot
 from .config import load_env, load_settings, model_source, profiles
 from .paths import ROOT
+from .telemetry import flush, initialize
 
 
 def main() -> None:
@@ -21,7 +22,11 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    StrategyBot(settings, provider=provider).start()
+    initialize("bot")
+    try:
+        StrategyBot(settings, provider=provider).start()
+    finally:
+        flush()
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ from .prompts import match_prompt
 from .providers import ModelSource
 from .strategies import INTERFACE, actions
 from .strategies.verification import validate_strategy
+from .telemetry import record_match
 
 LOG = logging.getLogger(__name__)
 
@@ -156,6 +157,7 @@ class StrategyBot(Bot):
     def on_game_ended(self, event):
         with self.lock:
             if self.archive:
+                record_match(self.name, self.stats)
                 try:
                     self.archive.write_json("runtime.json", self.stats)
                 except OSError:

@@ -2,11 +2,15 @@
 
 import argparse
 import json
+import logging
 import uuid
+
+import sentry_sdk
 
 from ..config import load_env, load_settings, model_source, profiles
 from ..paths import ROOT
 from ..portable import download
+from ..telemetry import flush, initialize
 from .controller import connect_controller, play_matches, wait_for_bots
 from .processes import start_processes
 from .reports import collect_report, write_report
@@ -45,6 +49,18 @@ def parse_arguments(argv=None):
 def main(argv=None):
     args = parse_arguments(argv)
     load_env(ROOT / ".env")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
+    initialize("battle")
+    try:
+        with sentry_sdk.start_transaction(name="battle.run", op="battle"):
+            _run(args)
+    finally:
+        flush()
+
+
+def _run(args):
     try:
         for name in args.bots:
             model_source(load_settings(name))
@@ -84,3 +100,7 @@ def main(argv=None):
                 )
             )
             print("Evidence:", output)
+            sentry_sdk.metrics.count("battle.completed", 1)
+            logging.getLogger(__name__).info(
+                "Battle completed (%s matches, %s rounds)", args.matches, args.rounds
+            )
