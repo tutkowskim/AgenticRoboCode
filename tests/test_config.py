@@ -28,6 +28,9 @@ class ConfigurationTests(unittest.TestCase):
                     "GPTSol",
                     "ClaudeOpus",
                     "GeminiCarbon",
+                    "DeepSeekFlash",
+                    "MistralMedium",
+                    "Qwen35B",
                 },
             )
             for name, config in profiles().items():
@@ -55,6 +58,9 @@ class ConfigurationTests(unittest.TestCase):
             "GPTSol": ("openai/gpt-6.2-sol", "openai"),
             "ClaudeOpus": ("anthropic/claude-opus-5.6", "anthropic"),
             "GeminiCarbon": ("google/gemini-4-carbon", "google-ai-studio"),
+            "DeepSeekFlash": ("deepseek/deepseek-v4.1-flash", "deepinfra"),
+            "MistralMedium": ("mistralai/mistral-medium-3-5", "mistral"),
+            "Qwen35B": ("qwen/qwen4-35b-a3b", "deepinfra"),
         }
         with patch.dict("os.environ", {}, clear=True):
             for name, (model, route) in expected.items():

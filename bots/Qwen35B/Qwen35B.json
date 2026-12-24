@@ -1,0 +1,13 @@
+{
+  "name": "Qwen35B",
+  "version": "1.0",
+  "authors": [
+    "Tank LLM"
+  ],
+  "description": "qwen/qwen4-35b-a3b chooses its own match strategy via OpenRouter/deepinfra",
+  "platform": "Python",
+  "programmingLang": "Python 3.10+",
+  "gameTypes": [
+    "classic"
+  ]
+}

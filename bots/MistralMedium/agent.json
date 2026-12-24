@@ -1,0 +1,8 @@
+{
+  "provider_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "model": "mistralai/mistral-medium-3-5",
+  "route": "mistral",
+  "max_tokens": 16000,
+  "timeout": 120
+}

@@ -264,7 +264,15 @@ class ReportTests(unittest.TestCase):
 
 class BattleCommandTests(unittest.TestCase):
     def test_advanced_models_can_be_selected_together(self):
-        names = ["GPTAstra", "GPTSol", "ClaudeOpus", "GeminiCarbon"]
+        names = [
+            "GPTAstra",
+            "GPTSol",
+            "ClaudeOpus",
+            "GeminiCarbon",
+            "DeepSeekFlash",
+            "MistralMedium",
+            "Qwen35B",
+        ]
         self.assertEqual(parse_arguments(["--bots", *names]).bots, names)
 
     def test_default_comparison_selects_each_model_once(self):

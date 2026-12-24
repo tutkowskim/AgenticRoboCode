@@ -1,0 +1,8 @@
+{
+  "provider_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "model": "qwen/qwen4-35b-a3b",
+  "route": "deepinfra",
+  "max_tokens": 16000,
+  "timeout": 120
+}

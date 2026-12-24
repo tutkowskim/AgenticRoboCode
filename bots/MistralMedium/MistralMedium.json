@@ -1,0 +1,13 @@
+{
+  "name": "MistralMedium",
+  "version": "1.0",
+  "authors": [
+    "Tank LLM"
+  ],
+  "description": "mistralai/mistral-medium-3-5 chooses its own match strategy via OpenRouter/mistral",
+  "platform": "Python",
+  "programmingLang": "Python 3.10+",
+  "gameTypes": [
+    "classic"
+  ]
+}

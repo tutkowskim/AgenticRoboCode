@@ -62,7 +62,7 @@ For an external server you can launch bots directly, for example `bots/GPTMini/G
 
 ## Compare models and strategies
 
-The seven bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `GeminiFlash` models and the more advanced `GPTAstra`, `GPTSol`, `ClaudeOpus`, and `GeminiCarbon` models. All receive the same strategy contract and arena setup. The LLM chooses its own playing style, considers tactical tradeoffs, and designs movement, scanning, aiming, firing, and energy management that can adapt to observations. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
+The ten bundled agents include `GPTMini`, `ClaudeHaiku`, `GeminiFlash`, `GPTAstra`, `GPTSol`, `ClaudeOpus`, `GeminiCarbon`, `DeepSeekFlash`, `MistralMedium`, and `Qwen35B`. All receive the same strategy contract and arena setup. The LLM chooses its own playing style, considers tactical tradeoffs, and designs movement, scanning, aiming, firing, and energy management that can adapt to observations. Each bot owns its URL, model, credential variable, and optional routing in `bots/<name>/agent.json`:
 
 | Model name | OpenRouter model | OpenRouter inference provider |
 | --- | --- | --- |
@@ -73,6 +73,9 @@ The seven bundled agents include the smaller `GPTMini`, `ClaudeHaiku`, and `Gemi
 | GPTSol | `openai/gpt-6.2-sol` | `openai` |
 | ClaudeOpus | `anthropic/claude-opus-5.6` | `anthropic` |
 | GeminiCarbon | `google/gemini-4-carbon` | `google-ai-studio` |
+| DeepSeekFlash | `deepseek/deepseek-v4.1-flash` | `deepinfra` |
+| MistralMedium | `mistralai/mistral-medium-3-5` | `mistral` |
+| Qwen35B | `qwen/qwen4-35b-a3b` | `deepinfra` |
 
 The default headless comparison and smoke script select the original three smaller models. Set `OPENROUTER_API_KEY` in `.env` and leave global overrides unset to preserve the settings in each bot folder:
 
@@ -95,6 +98,14 @@ LLM_TIMEOUT=120 .venv/bin/python scripts/battle.py --bots GPTAstra GPTSol Claude
 These profiles use [GPT-6.3 Astra](https://openrouter.ai/openai/gpt-6.3-astra), [Claude Opus 5.6](https://openrouter.ai/anthropic/claude-opus-5.6), and [Gemini 4 Carbon](https://openrouter.ai/google/gemini-4-carbon), checked against OpenRouter's public catalog on 2026-12-23. They share the existing `OPENROUTER_API_KEY`. Each has a 16,000-token output budget and a 120-second request timeout by default, allowing room for reasoning and the generated source. [Reasoning tokens count toward the output budget](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens). Generation can take longer and cost more than the smaller profiles; bots remain idle while waiting. The longer match timeout gives generation and retries more time. Existing global overrides, including `LLM_TIMEOUT=30` in an older `.env`, still take precedence over profile defaults; the command above sets 120 seconds explicitly. On Windows, set `LLM_TIMEOUT=120` in the environment or `.env` before running the command without the inline assignment. Paid access and actual strategy quality require a live battle to verify.
 
 `GPTSol` uses [GPT-6.2 Sol](https://openrouter.ai/openai/gpt-6.2-sol), checked on 2026-12-24, with the same OpenAI route, credential, 16,000-token budget, and 120-second timeout as `GPTAstra`. Launch it directly with `bots/GPTSol/GPTSol.sh` or select it with `--bots GPTSol GPTAstra`.
+
+To compare the new DeepSeek, Mistral, and Qwen bots:
+
+```sh
+LLM_TIMEOUT=120 .venv/bin/python scripts/battle.py --bots DeepSeekFlash MistralMedium Qwen35B --matches 5 --rounds 3 --match-timeout 900
+```
+
+`DeepSeekFlash` uses [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash), `MistralMedium` uses [Mistral Medium 3.5](https://openrouter.ai/mistralai/mistral-medium-3-5), and `Qwen35B` uses [Qwen4 35B A3B](https://openrouter.ai/qwen/qwen4-35b-a3b). Their model IDs, routes, and named tool-calling support were checked against the public OpenRouter endpoint catalog on 2026-12-24. Each shares `OPENROUTER_API_KEY` and defaults to 16,000 output tokens and a 120-second timeout. Qwen4 35B A3B was released on December 4, 2026 and offers a recent, inexpensive option: the selected DeepInfra route lists $0.06 per million input tokens and $0.36 per million output tokens at verification time. OpenRouter marks Mistral Medium 3.5 as deprecated, with reduced capacity from December 14, 2026 and possible HTTP 429/503 errors under load. Launch any of these bots directly using its matching `bots/<name>/<name>.sh` or `.cmd` file.
 
 Each selected bot makes a fresh paid request at the start of every round and can request unlimited paid revisions, accepted at most once every 30 real seconds with no concurrent generation. The first revision can be requested immediately. Mandatory round-start requests bypass the revision cooldown and never consume failure retries. Request errors, validation rejections, execution exceptions, and invalid actions share a separate budget of at most five recovery retries per match. Retries include safe failure feedback and the previous generated response when available, and retain revision context when retrying a revision. The retry budget and revision cooldown span all rounds and reset for a new match. A failed revision leaves the current usable strategy running; exhausting failure retries does not prevent later strategy-requested revisions. Client/SDK automatic retries stay disabled. OpenRouter automatic provider failover is disabled, and explicit routes use `provider.only`. Unavailable routes consume the same bounded retry budget.
 

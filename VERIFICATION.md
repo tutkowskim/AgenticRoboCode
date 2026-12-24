@@ -133,3 +133,9 @@ All 56 unit tests passed. The intercepted production-provider requests exercise 
 ## Strategy node limit removal
 
 Removed the AST node-count cap from the strategy loader and its model-facing instructions. A regression test verifies that a strategy exceeding the former cap loads and executes successfully. All 58 unit tests, targeted lint, and formatting checks passed.
+
+## DeepSeek, Mistral, and Qwen profiles
+
+Added `DeepSeekFlash` (`deepseek/deepseek-v4.1-flash`, route `deepinfra`), `MistralMedium` (`mistralai/mistral-medium-3-5`, route `mistral`), and `Qwen35B` (`qwen/qwen4-35b-a3b`, route `deepinfra`). Each uses the existing OpenRouter credential, 16,000 output tokens, and a 120-second request timeout. Public endpoint catalogs confirmed support for `max_tokens`, `tools`, and named `tool_choice` on 2026-12-24. Qwen4 35B A3B was selected as a recent, inexpensive option; the README records its checked release date and DeepInfra prices, plus Mistral Medium 3.5's deprecation and capacity notice.
+
+All 79 unit tests passed, including intercepted production-provider requests and round-start strategy activation for all ten profiles. Lint, formatting, and diff whitespace checks passed. The official Bot API accepted the three new metadata files; Unix launchers passed shell syntax and executable `--help` checks from outside the checkout. Windows launcher arguments were inspected; Windows execution, native GUI discovery, and paid provider calls were not tested.
