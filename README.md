@@ -6,6 +6,20 @@ A portable Robocode Tank Royale 1.7.0 project using the official Python Bot API 
 
 ![GPTSol, GPTAstra, and GPTMini maneuvering and firing in a Tank Royale battle](docs/media/battle-demo.gif)
 
+More five-second clips at original speed:
+
+**Movement through crossfire**
+
+![GPTMini, DeepSeekFlash, and Qwen35B moving through crossfire](docs/media/crossfire-demo.gif)
+
+**Four-bot exchange**
+
+![DeepSeekFlash, GPTMini, GeminiFlash, and Qwen35B exchanging fire](docs/media/four-bot-demo.gif)
+
+**Close-range fight and elimination**
+
+![A close-range battle ending in an elimination](docs/media/elimination-demo.gif)
+
 ## Setup
 
 Requires an **existing Java 11+ and Python 3.10+**, internet access for initial downloads, and a desktop for the GUI. Nothing installs Java, Python, or Tank Royale system-wide. Python packages stay in `.venv`; JARs stay in `.runtime`. Run from this repository:
