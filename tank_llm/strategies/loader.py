@@ -92,12 +92,7 @@ def load_strategy(raw):
         or any(a.annotation for a in args.args)
     ):
         raise StrategyValidationError("Expected decide(self, observation)")
-    nodes = list(ast.walk(tree))
-    if len(nodes) > 600:
-        raise StrategyValidationError(
-            f"Strategy has {len(nodes)} AST nodes; limit is 600"
-        )
-    for node in nodes:
+    for node in ast.walk(tree):
         if not isinstance(node, ALLOWED):
             line = f" at line {node.lineno}" if hasattr(node, "lineno") else ""
             raise StrategyValidationError(

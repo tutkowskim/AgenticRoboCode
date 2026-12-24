@@ -34,8 +34,7 @@ of x += 1, and one variable per assignment instead of x, y = ... .
 Only attribute access: self.strategy_state and .get on dicts. No imports,
 loops, comprehensions, recursion, annotations, decorators, exception handling,
 or other calls. No access to the Bot API, I/O, credentials, or game loop.
-Keep code within 600 AST nodes. Aim for at most 30 short
-statements; the engine clamps action ranges, so avoid redundant clamping.
+The engine clamps action ranges, so avoid redundant clamping.
 No exponentiation. Use numeric state only.
 Example: def decide(self, observation):\n    return {"speed": 6, "turn": 3, "radar_turn": 45}
 """

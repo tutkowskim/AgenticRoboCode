@@ -25,6 +25,15 @@ class StrategyTests(BotTestCase):
         method = load_strategy(raw)
         self.assertEqual(method(self.bot(), {})["speed"], 8)
 
+    def test_loader_accepts_strategy_above_former_node_limit(self):
+        source = (
+            "def decide(self, observation):\n"
+            + "    x = 1\n" * 150
+            + "    return {'speed': x}\n"
+        )
+        method = load_strategy(json.dumps({"version": 1, "source": source}))
+        self.assertEqual(method(self.bot(), {})["speed"], 1)
+
     def test_source_and_response_still_require_strings(self):
         for raw, message in (
             (None, "Response must be a JSON string"),
