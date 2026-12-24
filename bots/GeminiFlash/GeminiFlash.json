@@ -4,7 +4,7 @@
   "authors": [
     "Tank LLM"
   ],
-  "description": "google/gemini-2.5-flash-lite via OpenRouter/google-ai-studio",
+  "description": "google/gemini-2.5-flash-lite chooses its own match strategy via OpenRouter/google-ai-studio",
   "platform": "Python",
   "programmingLang": "Python 3.10+",
   "gameTypes": [

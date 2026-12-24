@@ -1,10 +1,10 @@
 {
-  "name": "Evasive",
+  "name": "ClaudeOpus",
   "version": "1.0",
   "authors": [
     "Tank LLM"
   ],
-  "description": "Evasive match-generated strategy",
+  "description": "anthropic/claude-opus-5.6 chooses its own match strategy via OpenRouter/anthropic",
   "platform": "Python",
   "programmingLang": "Python 3.10+",
   "gameTypes": [

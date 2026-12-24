@@ -4,7 +4,7 @@
   "authors": [
     "Tank LLM"
   ],
-  "description": "openai/gpt-4.1-mini via OpenRouter/openai",
+  "description": "openai/gpt-4.1-mini chooses its own match strategy via OpenRouter/openai",
   "platform": "Python",
   "programmingLang": "Python 3.10+",
   "gameTypes": [

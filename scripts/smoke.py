@@ -6,9 +6,9 @@ if __name__ == "__main__":
     main(
         [
             "--bots",
-            "Aggressive",
-            "Defensive",
-            "Evasive",
+            "GPTMini",
+            "ClaudeHaiku",
+            "GeminiFlash",
             "--matches",
             "2",
             "--rounds",

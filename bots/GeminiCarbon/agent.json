@@ -1,0 +1,8 @@
+{
+  "provider_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "model": "google/gemini-4-carbon",
+  "route": "google-ai-studio",
+  "max_tokens": 16000,
+  "timeout": 120
+}

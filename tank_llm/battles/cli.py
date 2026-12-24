@@ -18,7 +18,7 @@ def parse_arguments(argv=None):
         "--bots",
         nargs="+",
         choices=profiles(),
-        default=["GPTMini", "GPTAzure", "ClaudeHaiku", "GeminiFlash"],
+        default=["GPTMini", "ClaudeHaiku", "GeminiFlash"],
     )
     parser.add_argument("--matches", type=int, default=2)
     parser.add_argument("--rounds", type=int, default=2)

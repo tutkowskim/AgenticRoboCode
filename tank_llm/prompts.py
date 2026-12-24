@@ -2,17 +2,21 @@
 
 import json
 
-from .paths import PROMPT_ROOT
 from .strategies import INTERFACE
 
 
-def match_prompt(style: str, game_setup) -> str:
+def match_prompt(game_setup) -> str:
     context = {
         "arena_width": game_setup.arena_width,
         "arena_height": game_setup.arena_height,
         "rounds": game_setup.number_of_rounds,
     }
-    play_style = (PROMPT_ROOT / f"{style}.txt").read_text(encoding="utf-8")
     return (
-        f"{INTERFACE}\nSTYLE: {style}\n{play_style}\nMatch setup: {json.dumps(context)}"
+        f"{INTERFACE}\n"
+        "Choose your own playing style and strategy for this match. "
+        "Evaluate the arena setup and available observations, consider tactical "
+        "tradeoffs, and implement the approach you judge most likely to win. "
+        "Decide how movement, scanning, aiming, firing, and energy management "
+        "should work together, including how tactics adapt as conditions change.\n"
+        f"Match setup: {json.dumps(context)}"
     )

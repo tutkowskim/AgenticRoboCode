@@ -1,10 +1,10 @@
 {
-  "name": "Aggressive",
+  "name": "GeminiCarbon",
   "version": "1.0",
   "authors": [
     "Tank LLM"
   ],
-  "description": "Aggressive match-generated strategy",
+  "description": "google/gemini-4-carbon chooses its own match strategy via OpenRouter/google-ai-studio",
   "platform": "Python",
   "programmingLang": "Python 3.10+",
   "gameTypes": [

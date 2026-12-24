@@ -18,8 +18,20 @@ from tank_llm.providers import ModelProvider
 class ConfigurationTests(unittest.TestCase):
     def test_each_bot_defines_its_endpoint_key_variable_and_model(self):
         with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(
+                set(profiles()),
+                {
+                    "GPTMini",
+                    "ClaudeHaiku",
+                    "GeminiFlash",
+                    "GPTAstra",
+                    "ClaudeOpus",
+                    "GeminiCarbon",
+                },
+            )
             for name, config in profiles().items():
                 with self.subTest(name=name):
+                    self.assertNotIn("style", config)
                     self.assertTrue((BOT_ROOT / name / "agent.json").is_file())
                     self.assertTrue(
                         {"provider_url", "api_key_env", "model"} <= config.keys()
@@ -33,8 +45,40 @@ class ConfigurationTests(unittest.TestCase):
                     self.assertEqual(settings.model, config["model"])
                     self.assertEqual(settings.api_key, "")
             self.assertEqual(load_settings("GPTMini").route, "openai")
-            self.assertEqual(load_settings("GPTAzure").route, "azure")
+            self.assertEqual(load_settings("ClaudeHaiku").route, "anthropic")
             self.assertNotIn("OpenAIDirect", profiles())
+
+    def test_advanced_models_have_larger_generation_budgets(self):
+        expected = {
+            "GPTAstra": ("openai/gpt-6.3-astra", "openai"),
+            "ClaudeOpus": ("anthropic/claude-opus-5.6", "anthropic"),
+            "GeminiCarbon": ("google/gemini-4-carbon", "google-ai-studio"),
+        }
+        with patch.dict("os.environ", {}, clear=True):
+            for name, (model, route) in expected.items():
+                with self.subTest(name=name):
+                    settings = load_settings(name)
+                    self.assertEqual((settings.model, settings.route), (model, route))
+                    self.assertEqual(settings.max_tokens, 16000)
+                    self.assertEqual(settings.timeout, 120)
+            self.assertEqual(load_settings("GPTMini").max_tokens, 3000)
+            self.assertEqual(load_settings("GPTMini").timeout, 30)
+
+    def test_generation_budget_overrides_respect_configuration_precedence(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_MAX_TOKENS": "8000",
+                "LLM_TIMEOUT": "60",
+                "BOT_GPTASTRA_MAX_TOKENS": "24000",
+                "BOT_GPTASTRA_TIMEOUT": "180",
+            },
+            clear=True,
+        ):
+            astra = load_settings("GPTAstra")
+            opus = load_settings("ClaudeOpus")
+            self.assertEqual((astra.max_tokens, astra.timeout), (24000, 180))
+            self.assertEqual((opus.max_tokens, opus.timeout), (8000, 60))
 
     def test_credentials_are_resolved_before_constructing_provider(self):
         with patch.dict(
@@ -65,9 +109,10 @@ class ConfigurationTests(unittest.TestCase):
         ):
             self.assertEqual(load_settings("GPTMini").model, "custom/model")
             self.assertEqual(
-                load_settings("GPTMini").provider_url, "https://custom.example/v1"
+                load_settings("GPTMini").provider_url,
+                "https://custom.example/v1",
             )
-            self.assertNotEqual(load_settings("GPTAzure").model, "custom/model")
+            self.assertNotEqual(load_settings("ClaudeHaiku").model, "custom/model")
             self.assertIsNone(load_settings("GPTMini").routing_body())
 
     def test_removed_offline_settings_cannot_replace_the_configured_provider(self):
@@ -113,7 +158,10 @@ class ConfigurationTests(unittest.TestCase):
     def test_provider_url_alias_respects_configuration_precedence(self):
         cases = [
             (
-                {"BOT_GPTMINI_BASE_URL": "bot-alias", "LLM_PROVIDER_URL": "global"},
+                {
+                    "BOT_GPTMINI_BASE_URL": "bot-alias",
+                    "LLM_PROVIDER_URL": "global",
+                },
                 "bot-alias",
             ),
             (

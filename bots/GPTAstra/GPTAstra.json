@@ -1,10 +1,10 @@
 {
-  "name": "Defensive",
+  "name": "GPTAstra",
   "version": "1.0",
   "authors": [
     "Tank LLM"
   ],
-  "description": "Defensive match-generated strategy",
+  "description": "openai/gpt-6.3-astra chooses its own match strategy via OpenRouter/openai",
   "platform": "Python",
   "programmingLang": "Python 3.10+",
   "gameTypes": [

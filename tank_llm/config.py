@@ -12,13 +12,13 @@ from .paths import BOT_ROOT, ROOT
 @dataclass(frozen=True)
 class BotSettings:
     name: str
-    style: str
     provider_url: str
     api_key: str = field(repr=False)
     model: str
     route: str = ""
     timeout: float = 30
     artifact_root: Path = ROOT / "artifacts"
+    max_tokens: int = 3000
 
     def routing_body(self) -> dict | None:
         """Routing is an agent request setting, independent of the provider adapter."""
@@ -72,13 +72,15 @@ def load_settings(name: str) -> BotSettings:
     key_env = value("API_KEY_ENV", "LLM_API_KEY_ENV", profile["api_key_env"])
     return BotSettings(
         name=name,
-        style=profile["style"],
         provider_url=provider_url,
         api_key=os.getenv(key_env, ""),
         model=value("MODEL", "LLM_MODEL", profile["model"]),
         route=value("ROUTE", "OPENROUTER_ROUTE", profile.get("route", "")),
-        timeout=float(os.getenv("LLM_TIMEOUT", "30")),
+        timeout=float(value("TIMEOUT", "LLM_TIMEOUT", str(profile.get("timeout", 30)))),
         artifact_root=Path(os.getenv("LLM_ARTIFACT_DIR", str(ROOT / "artifacts"))),
+        max_tokens=int(
+            value("MAX_TOKENS", "LLM_MAX_TOKENS", str(profile.get("max_tokens", 3000)))
+        ),
     )
 
 

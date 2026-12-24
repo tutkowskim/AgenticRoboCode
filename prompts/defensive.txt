@@ -1,2 +1,0 @@
-Preserve energy, keep distance, and fire conservative aimed shots.
-Move away from walls and avoid chasing stale targets.
